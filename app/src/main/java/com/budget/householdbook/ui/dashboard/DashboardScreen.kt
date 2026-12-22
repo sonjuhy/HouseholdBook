@@ -309,6 +309,30 @@ fun DashboardScreen(
                         }
                     }
 
+                    // 비상금과 오간 돈 (개인 용돈만): 지출·수입이 아니라 쓸 수 있는 금액에서 빼거나 더함
+                    if (uiState.movedToPocketAmount != 0L) {
+                        val moved = uiState.movedToPocketAmount
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (moved > 0L) "비상금으로 옮김" else "비상금에서 받음",
+                                fontSize = 13.sp,
+                                color = IosSystemGray
+                            )
+                            Text(
+                                text = CurrencyAndDateFormatter.formatSignedWon(moved, isIncome = moved < 0L),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Row(

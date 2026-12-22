@@ -11,7 +11,9 @@ import com.budget.householdbook.data.local.entity.IgnoredKeywordEntity
 import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.MealSavingLogEntity
 import com.budget.householdbook.data.local.entity.PendingTransactionEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
+import com.budget.householdbook.domain.model.AnalysisQuery
 import com.budget.householdbook.domain.model.CategoryGroup
 import com.budget.householdbook.domain.model.CategorySpendSummary
 import com.budget.householdbook.domain.model.FALLBACK_SHARED_SPACE
@@ -21,7 +23,10 @@ import com.budget.householdbook.domain.model.FinancialInstitutions
 import com.budget.householdbook.domain.model.QuickInquiryCredentials
 import com.budget.householdbook.domain.model.SharedRoomInfo
 import com.budget.householdbook.domain.model.MealPriceConfig
+import com.budget.householdbook.domain.model.LedgerAnalysis
 import com.budget.householdbook.domain.model.MealType
+import com.budget.householdbook.domain.model.PocketDirection
+import com.budget.householdbook.domain.model.SecondPocket
 import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.ThemeMode
 import com.budget.householdbook.domain.model.TransactionType
@@ -33,7 +38,9 @@ import com.budget.householdbook.domain.usecase.IngestionUseCases
 import com.budget.householdbook.domain.usecase.InitializeAppUseCase
 import com.budget.householdbook.domain.usecase.MealUseCases
 import com.budget.householdbook.domain.usecase.ObserveHouseholdOverviewUseCase
+import com.budget.householdbook.domain.usecase.ObserveLedgerAnalysisUseCase
 import com.budget.householdbook.domain.usecase.PendingQueueUseCases
+import com.budget.householdbook.domain.usecase.PocketUseCases
 import com.budget.householdbook.domain.usecase.SampleDataResult
 import com.budget.householdbook.domain.usecase.SettingsUseCases
 import com.budget.householdbook.domain.usecase.TransactionUseCases
@@ -42,6 +49,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -68,13 +76,17 @@ data class HouseholdUiState(
     val totalSpentAmount: Long = 0L,
     val totalIncomeAmount: Long = 0L,
     val totalTransferAmount: Long = 0L,
+    /** 이번 주기에 비상금으로 옮긴 금액 (개인 용돈만, 음수면 비상금에서 받은 돈이 더 많음) */
+    val movedToPocketAmount: Long = 0L,
     val availableBudgetAmount: Long = 1_500_000L,
     val remainingBudgetAmount: Long = 1_500_000L,
     val budgetUsageRatio: Float = 0f,
     val recommendedDailyBudget: Long = 0L,
     val totalMealCount: Int = 0,
     val totalMealSavedAmount: Long = 0L,
-    val categorySpendSummaries: List<CategorySpendSummary> = emptyList()
+    val categorySpendSummaries: List<CategorySpendSummary> = emptyList(),
+    /** 비상금 기록 전체 (최근 순) */
+    val pocketEntries: List<PocketEntryEntity> = emptyList()
 )
 
 private fun HouseholdOverview.toUiState() = HouseholdUiState(
@@ -96,13 +108,15 @@ private fun HouseholdOverview.toUiState() = HouseholdUiState(
     totalSpentAmount = budget.totalSpentAmount,
     totalIncomeAmount = budget.totalIncomeAmount,
     totalTransferAmount = budget.totalTransferAmount,
+    movedToPocketAmount = budget.movedToPocketAmount,
     availableBudgetAmount = budget.availableBudgetAmount,
     remainingBudgetAmount = budget.remainingBudgetAmount,
     budgetUsageRatio = budget.budgetUsageRatio,
     recommendedDailyBudget = budget.recommendedDailyBudget,
     totalMealCount = totalMealCount,
     totalMealSavedAmount = totalMealSavedAmount,
-    categorySpendSummaries = budget.categorySpendSummaries
+    categorySpendSummaries = budget.categorySpendSummaries,
+    pocketEntries = pocketEntries
 )
 
 /**
@@ -111,11 +125,13 @@ private fun HouseholdOverview.toUiState() = HouseholdUiState(
 class MainViewModel(
     initializeApp: InitializeAppUseCase,
     observeHouseholdOverview: ObserveHouseholdOverviewUseCase,
+    observeLedgerAnalysis: ObserveLedgerAnalysisUseCase,
     private val ingestion: IngestionUseCases,
     private val queue: PendingQueueUseCases,
     private val transactions: TransactionUseCases,
     private val categories: CategoryUseCases,
     private val meals: MealUseCases,
+    private val pocket: PocketUseCases,
     private val account: AccountUseCases,
     private val settings: SettingsUseCases
 ) : ViewModel() {
@@ -135,6 +151,50 @@ class MainViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = HouseholdUiState()
         )
+
+    /** 장부 > 분석에서 고른 조건 (분석을 한 번도 열지 않았으면 null) */
+    private val _analysisQuery = MutableStateFlow<AnalysisQuery?>(null)
+
+    val ledgerAnalysis: StateFlow<LedgerAnalysis?> = observeLedgerAnalysis(_analysisQuery.filterNotNull())
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null
+        )
+
+    fun updateAnalysisQuery(query: AnalysisQuery) {
+        _analysisQuery.value = query
+    }
+
+    /** 비상금 넣기·꺼내기 저장 (id가 0이면 새 기록) */
+    fun savePocketEntry(
+        id: Long,
+        direction: PocketDirection,
+        amount: Long,
+        linkedToPersonal: Boolean,
+        title: String,
+        occurredAt: Long
+    ) {
+        viewModelScope.launch {
+            runCatching { pocket.save(id, direction, amount, linkedToPersonal, title, occurredAt) }
+                .onSuccess {
+                    val won = CurrencyAndDateFormatter.formatWon(amount)
+                    _snackbarMessage.value = when {
+                        id != 0L -> "비상금 기록을 고쳤어요."
+                        direction == PocketDirection.DEPOSIT -> "비상금에 ${won}을 넣었어요."
+                        else -> "비상금에서 ${won}을 꺼냈어요."
+                    }
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "비상금 기록을 저장하지 못했어요." }
+        }
+    }
+
+    fun deletePocketEntry(id: Long) {
+        viewModelScope.launch {
+            pocket.delete(id)
+            _snackbarMessage.value = "비상금 기록을 삭제했어요."
+        }
+    }
 
     fun clearSnackbar() {
         _snackbarMessage.value = null
@@ -225,7 +285,11 @@ class MainViewModel(
                 categoryId = categoryId,
                 subCategoryId = subCategoryId
             )
-            _snackbarMessage.value = "'$merchantOrTitle' 내역이 장부에 등록되었습니다."
+            _snackbarMessage.value = if (targetSpaceId == SecondPocket.DESTINATION_ID) {
+                "'$merchantOrTitle' 내역을 비상금에 저장했어요."
+            } else {
+                "'$merchantOrTitle' 내역이 장부에 등록되었습니다."
+            }
         }
     }
 

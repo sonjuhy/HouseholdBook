@@ -7,6 +7,7 @@ import androidx.room.PrimaryKey
 import com.budget.householdbook.domain.model.CategoryRemoteIds
 import com.budget.householdbook.domain.model.IngestionSource
 import com.budget.householdbook.domain.model.MealType
+import com.budget.householdbook.domain.model.PocketDirection
 import com.budget.householdbook.domain.model.QueueKind
 import com.budget.householdbook.domain.model.QueueStatus
 import com.budget.householdbook.domain.model.SpaceType
@@ -155,4 +156,25 @@ data class MerchantCategoryRuleEntity(
     val targetSpaceId: String,
     val categoryId: Long,
     val subCategoryId: Long?
+)
+
+/**
+ * 8. 비상금(second pocket) 넣기·꺼내기 기록
+ * - 월 기준일과 상관없이 전체 합계가 잔액. 이 휴대폰에만 저장 (원격 동기화 없음)
+ */
+@Entity(
+    tableName = "pocket_entries",
+    indices = [Index(value = ["occurredAt"])]
+)
+data class PocketEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val direction: PocketDirection,
+    val amount: Long,
+    /** 개인 용돈에서 넣었거나 개인 용돈으로 보낸 돈 (용돈의 남은 예산이 함께 바뀜) */
+    val linkedToPersonal: Boolean = false,
+    val title: String,
+    val memo: String = "",
+    /** 대기내역에서 저장한 경우 그 항목 */
+    val originQueueId: Long? = null,
+    val occurredAt: Long
 )

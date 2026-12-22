@@ -1,6 +1,7 @@
 package com.budget.householdbook.ui.navigation
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import com.budget.householdbook.ui.MainViewModel
 import com.budget.householdbook.ui.dashboard.DashboardScreen
 import com.budget.householdbook.ui.ledger.LedgerScreen
 import com.budget.householdbook.ui.mealsaver.MealSaverScreen
+import com.budget.householdbook.ui.pocket.PocketScreen
 import com.budget.householdbook.ui.queue.PendingQueueScreen
 import com.budget.householdbook.ui.settings.SettingsAndCategoryScreen
 
@@ -27,6 +29,9 @@ fun HouseholdNavHost(
     navController: NavHostController,
     uiState: HouseholdUiState,
     viewModel: MainViewModel,
+    /** 홈 상단에서 비상금을 골랐는지 */
+    showPocket: Boolean,
+    onLeavePocket: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     NavHost(
@@ -39,6 +44,18 @@ fun HouseholdNavHost(
         popExitTransition = { ExitTransition.None }
     ) {
         composable<DashboardRoute> {
+            if (showPocket) {
+                // 뒤로 가기를 누르면 앱을 닫지 않고 보던 장부로
+                BackHandler(onBack = onLeavePocket)
+                PocketScreen(
+                    entries = uiState.pocketEntries,
+                    onSave = {
+                        viewModel.savePocketEntry(it.id, it.direction, it.amount, it.linkedToPersonal, it.title, it.occurredAt)
+                    },
+                    onDelete = { viewModel.deletePocketEntry(it) }
+                )
+                return@composable
+            }
             DashboardScreen(
                 uiState = uiState,
                 onNavigateToQueue = { navController.navigateToTopLevel(TopLevelDestination.QUEUE) },
@@ -75,8 +92,11 @@ fun HouseholdNavHost(
         }
 
         composable<LedgerRoute> {
+            val analysis by viewModel.ledgerAnalysis.collectAsStateWithLifecycle()
             LedgerScreen(
                 uiState = uiState,
+                analysis = analysis,
+                onAnalysisQueryChange = { viewModel.updateAnalysisQuery(it) },
                 onChangeMonthOffset = { viewModel.changeMonthOffset(it) },
                 onAddManualTransaction = { spaceId, type, amt, catId, subId, title, memo ->
                     viewModel.addManualTransaction(spaceId, type, amt, catId, subId, title, memo)

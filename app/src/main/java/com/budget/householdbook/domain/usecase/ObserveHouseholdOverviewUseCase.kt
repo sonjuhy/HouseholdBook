@@ -4,6 +4,9 @@ import com.budget.householdbook.core.common.BillingCycleCalculator
 import com.budget.householdbook.core.common.BillingPeriod
 import com.budget.householdbook.core.datastore.AppUserSettings
 import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
+import com.budget.householdbook.data.local.entity.MealSavingLogEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
+import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.FALLBACK_SHARED_SPACE
 import com.budget.householdbook.domain.model.HouseholdOverview
 import com.budget.householdbook.domain.model.groupedForSpace
@@ -13,6 +16,7 @@ import com.budget.householdbook.domain.repository.KbQuickInquiryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.MealRepository
 import com.budget.householdbook.domain.repository.PendingQueueRepository
+import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.SharedSyncRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
@@ -35,6 +39,7 @@ class ObserveHouseholdOverviewUseCase(
     private val ruleRepository: AutomationRuleRepository,
     private val transactionRepository: TransactionRepository,
     private val mealRepository: MealRepository,
+    private val pocketRepository: PocketRepository,
     private val kbRepository: KbQuickInquiryRepository,
     private val sharedSyncRepository: SharedSyncRepository,
     private val calculateBudgetSummary: CalculateBudgetSummaryUseCase
@@ -45,6 +50,13 @@ class ObserveHouseholdOverviewUseCase(
         val currentSpace: LedgerSpaceEntity,
         val monthOffset: Int,
         val period: BillingPeriod
+    )
+
+    private data class PeriodData(
+        val ctx: PeriodQueryContext,
+        val transactions: List<TransactionEntity>,
+        val meals: List<MealSavingLogEntity>,
+        val pocketEntries: List<PocketEntryEntity>
     )
 
     /**
@@ -82,9 +94,10 @@ class ObserveHouseholdOverviewUseCase(
                     spaceId = ctx.currentSpace.id,
                     startMillis = ctx.period.startMillis,
                     endExclusiveMillis = ctx.period.endExclusiveMillis
-                )
-            ) { txs, meals ->
-                Triple(ctx, txs, meals)
+                ),
+                pocketRepository.observeEntries()
+            ) { txs, meals, pocket ->
+                PeriodData(ctx, txs, meals, pocket)
             }
         }
 
@@ -96,7 +109,7 @@ class ObserveHouseholdOverviewUseCase(
             combine(kbRepository.credentialsFlow, sharedSyncRepository.syncStatusMessage) { creds, syncMsg ->
                 creds to syncMsg
             }
-        ) { (ctx, txs, meals), allCategories, pendingQueue, ignoredKeywords, (kbCreds, syncMsg) ->
+        ) { (ctx, txs, meals, pocket), allCategories, pendingQueue, ignoredKeywords, (kbCreds, syncMsg) ->
             val groupsBySpace = ctx.spaces.associate { space -> space.id to allCategories.groupedForSpace(space.id) }
 
             HouseholdOverview(
@@ -115,7 +128,14 @@ class ObserveHouseholdOverviewUseCase(
                 ignoredKeywords = ignoredKeywords,
                 kbCredentials = kbCreds,
                 syncStatusMessage = syncMsg,
-                budget = calculateBudgetSummary(ctx.currentSpace, ctx.period, txs, allCategories),
+                budget = calculateBudgetSummary(
+                    space = ctx.currentSpace,
+                    period = ctx.period,
+                    transactions = txs,
+                    allCategories = allCategories,
+                    movedToPocket = pocket.movedToPocketFrom(ctx.currentSpace, ctx.period)
+                ),
+                pocketEntries = pocket,
                 totalMealCount = meals.sumOf { it.count },
                 totalMealSavedAmount = meals.sumOf { it.savedAmount }
             )

@@ -37,9 +37,10 @@
   - `androidx.room:room-compiler` (`ksp` 플러그인으로 코드 생성)
 - **설계 원칙**:
   - `FREE` 티어와 `PRO` 티어 모두 **모든 UI 화면은 오직 로컬 Room DB의 `Flow`만 구독**합니다 (Single Source of Truth).
-  - **스키마 버전 관리**: 현재 `version = 2`. `exportSchema = true` + KSP 인자 `room.schemaLocation`으로 `app/schemas/`에 버전별 JSON을 남기고, `core/database/Migrations.kt`의 단계별 마이그레이션만 사용합니다 (데이터를 지우는 `fallbackToDestructiveMigration` 사용 안 함).
+  - **스키마 버전 관리**: 현재 `version = 4`. `exportSchema = true` + KSP 인자 `room.schemaLocation`으로 `app/schemas/`에 버전별 JSON을 남기고, `core/database/Migrations.kt`의 단계별 마이그레이션만 사용합니다 (데이터를 지우는 `fallbackToDestructiveMigration` 사용 안 함).
     - v1 → v2: `transactions.remoteId` 고유 인덱스 추가 (기존 중복값은 지우지 않고 `-{id}`를 붙여 구분)
     - v2 → v3: `categories.remoteId`(고유) · `categories.updatedAt` 추가. 기존 분류는 `CategoryRemoteIds.named(장부, 대분류 이름, 이름)`으로 채움 (겹치면 숨긴 쪽에 `-{id}`)
+    - v3 → v4: `pocket_entries`(비상금 기록) 테이블 추가. 기존 테이블은 그대로
     - 검증: `androidTest/.../MigrationTest.kt` (`room-testing`의 `MigrationTestHelper`, 스키마 JSON을 androidTest 에셋으로 포함)
   - 정산 시작일(`billingStartDay`: 1일~28일 또는 말일 `99`) 변경 시에도 데이터 마이그레이션이 필요 없도록, 거래 일시는 항상 `Long` (UTC Epoch Millis)으로 저장하고 `BETWEEN :startMillis AND :endMillis` 범위 쿼리로 집계합니다.
 

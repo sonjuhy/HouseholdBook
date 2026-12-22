@@ -39,10 +39,12 @@ data class BudgetAlert(
     val target: Long,
     /** 이번 주기 수입 (쓸 수 있는 금액에 더해짐) */
     val income: Long = 0L,
+    /** 이번 주기에 비상금으로 옮긴 금액 (개인 용돈만, 쓸 수 있는 금액에서 빠짐) */
+    val movedToPocket: Long = 0L,
     val remainingDays: Int
 ) {
-    /** 쓸 수 있는 금액 = 목표 예산 + 수입 */
-    val available: Long get() = target + income
+    /** 쓸 수 있는 금액 = 목표 예산 + 수입 - 비상금으로 옮긴 금액 */
+    val available: Long get() = target + income - movedToPocket
     val remaining: Long get() = available - spent
 }
 

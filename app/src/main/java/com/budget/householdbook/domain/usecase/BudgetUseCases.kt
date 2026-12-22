@@ -34,7 +34,9 @@ class CalculateBudgetSummaryUseCase {
         space: LedgerSpaceEntity,
         period: BillingPeriod,
         transactions: List<TransactionEntity>,
-        allCategories: List<CategoryEntity>
+        allCategories: List<CategoryEntity>,
+        /** 이번 주기에 이 장부에서 비상금으로 옮긴 금액 (개인 용돈만, 음수면 비상금에서 받은 돈) */
+        movedToPocket: Long = 0L
     ): BudgetSummary {
         val activeTxs = transactions.filter { !it.isCanceled }
         val expenseTxs = activeTxs.filter { it.type == TransactionType.EXPENSE }
@@ -43,9 +45,15 @@ class CalculateBudgetSummaryUseCase {
         val transfer = activeTxs.filter { it.type == TransactionType.TRANSFER }.sumOf { it.amount }
 
         // 이번 주기에 들어온 수입만큼 쓸 수 있는 돈이 늘어남 (이체·제외는 영향 없음)
-        val available = space.targetBudgetAmount + income
+        // 비상금으로 옮긴 돈은 지출이 아니라 쓸 수 있는 금액에서 뺌
+        val available = space.targetBudgetAmount + income - movedToPocket
         val remaining = available - spent
-        val usageRatio = if (available > 0L) (spent.toFloat() / available.toFloat()) else 0f
+        val usageRatio = when {
+            available > 0L -> spent.toFloat() / available.toFloat()
+            // 예산을 모두 비상금으로 옮긴 뒤 쓴 경우
+            movedToPocket > 0L && spent > 0L -> 1f
+            else -> 0f
+        }
         val dailyRecommended = if (remaining > 0L && period.remainingDays > 0) {
             remaining / period.remainingDays
         } else {
@@ -80,6 +88,7 @@ class CalculateBudgetSummaryUseCase {
             totalSpentAmount = spent,
             totalIncomeAmount = income,
             totalTransferAmount = transfer,
+            movedToPocketAmount = movedToPocket,
             availableBudgetAmount = available,
             remainingBudgetAmount = remaining,
             budgetUsageRatio = usageRatio,

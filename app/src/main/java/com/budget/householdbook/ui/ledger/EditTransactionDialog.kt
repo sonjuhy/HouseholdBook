@@ -217,7 +217,7 @@ fun EditTransactionDialog(
 /** 거래 날짜 고르기 (한국어 달력, 오늘까지만) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TransactionDatePickerDialog(
+internal fun TransactionDatePickerDialog(
     initialDate: LocalDate,
     onPick: (LocalDate) -> Unit,
     onDismiss: () -> Unit

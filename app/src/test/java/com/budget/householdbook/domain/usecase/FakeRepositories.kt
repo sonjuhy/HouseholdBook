@@ -8,6 +8,7 @@ import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.MealSavingLogEntity
 import com.budget.householdbook.data.local.entity.MerchantCategoryRuleEntity
 import com.budget.householdbook.data.local.entity.PendingTransactionEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.data.sync.GoogleLoginResult
 import com.budget.householdbook.domain.model.QuickInquiryCredentials
@@ -27,6 +28,7 @@ import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.MealRepository
 import com.budget.householdbook.domain.repository.MealWidgetRefresher
 import com.budget.householdbook.domain.repository.PendingQueueRepository
+import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.LocalDataResetter
 import com.budget.householdbook.domain.repository.AppNotifier
@@ -396,4 +398,19 @@ class FakeAlertStateRepository : AlertStateRepository {
     override suspend fun setLastBudgetAlert(spaceId: String, record: BudgetAlertRecord) { budget[spaceId] = record }
     override suspend fun getCollectionState() = collection
     override suspend fun setCollectionState(state: CollectionAlertState) { collection = state }
+}
+
+class FakePocketRepository(entries: List<PocketEntryEntity> = emptyList()) : PocketRepository {
+    val state = MutableStateFlow(entries)
+    private var nextId = (entries.maxOfOrNull { it.id } ?: 0L) + 1
+    override fun observeEntries(): Flow<List<PocketEntryEntity>> =
+        state.map { list -> list.sortedWith(compareByDescending<PocketEntryEntity> { it.occurredAt }.thenByDescending { it.id }) }
+    override suspend fun upsert(entry: PocketEntryEntity): Long {
+        val id = if (entry.id == 0L) nextId++ else entry.id
+        state.value = state.value.filter { it.id != id } + entry.copy(id = id)
+        return id
+    }
+    override suspend fun delete(id: Long) {
+        state.value = state.value.filter { it.id != id }
+    }
 }

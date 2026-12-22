@@ -5,9 +5,13 @@ import com.budget.householdbook.core.common.CurrencyAndDateFormatter
 import com.budget.householdbook.core.database.AppDatabase
 import com.budget.householdbook.data.local.entity.IgnoredKeywordEntity
 import com.budget.householdbook.data.local.entity.MerchantCategoryRuleEntity
+import com.budget.householdbook.data.local.entity.PendingTransactionEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.BulkApprovalResult
+import com.budget.householdbook.domain.model.PocketDirection
 import com.budget.householdbook.domain.model.QueueKind
+import com.budget.householdbook.domain.model.SecondPocket
 import com.budget.householdbook.domain.model.QueueStatus
 import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.SyncStatus
@@ -17,6 +21,7 @@ import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.PendingQueueRepository
+import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.SharedSyncRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
@@ -39,7 +44,8 @@ class ApprovePendingItemUseCase(
     private val spaceRepository: LedgerSpaceRepository,
     private val ruleRepository: AutomationRuleRepository,
     private val settingsRepository: SettingsRepository,
-    private val sharedSyncRepository: SharedSyncRepository
+    private val sharedSyncRepository: SharedSyncRepository,
+    private val pocketRepository: PocketRepository
 ) {
     suspend operator fun invoke(
         pendingId: Long,
@@ -54,6 +60,10 @@ class ApprovePendingItemUseCase(
         val pending = pendingQueueRepository.getById(pendingId) ?: return
         // 연속 터치 등으로 이미 처리된 항목이 다시 저장되는 것을 방지
         if (pending.status != QueueStatus.PENDING) return
+        if (targetSpaceId == SecondPocket.DESTINATION_ID) {
+            saveToPocket(pending, transactionType, amount, merchantOrTitle, memo)
+            return
+        }
         val settings = settingsRepository.userSettingsFlow.first()
         val space = spaceRepository.getSpaceById(targetSpaceId)
 
@@ -104,6 +114,36 @@ class ApprovePendingItemUseCase(
         }
 
         sharedSyncRepository.syncIfEligible(settings.userTier, space?.isRemoteShared == true)
+    }
+
+    /**
+     * 비상금에 저장: 장부·예산·분류 학습에는 영향 없이 비상금 잔액만 바뀜
+     * - 이미 결제한 돈이므로 잔액보다 커도 저장 (잔액은 마이너스로 보임)
+     */
+    private suspend fun saveToPocket(
+        pending: PendingTransactionEntity,
+        type: TransactionType,
+        amount: Long,
+        title: String,
+        memo: String
+    ) {
+        val direction = when (SecondPocket.typeFor(type, pending.queueKind)) {
+            TransactionType.INCOME -> PocketDirection.DEPOSIT
+            else -> PocketDirection.WITHDRAW
+        }
+        transactionRunner.runInTransaction {
+            pocketRepository.upsert(
+                PocketEntryEntity(
+                    direction = direction,
+                    amount = amount,
+                    title = title.trim().ifBlank { pending.parsedMerchant },
+                    memo = memo.trim(),
+                    originQueueId = pending.id,
+                    occurredAt = pending.occurredAt
+                )
+            )
+            pendingQueueRepository.updateStatus(pending.id, QueueStatus.APPROVED)
+        }
     }
 }
 
@@ -281,6 +321,9 @@ class ApproveAllPendingItemsUseCase(
                 processedCount++
             } else if (item.queueKind == QueueKind.CANCEL_UNMATCHED || item.queueKind == QueueKind.CANCEL_MATCHED) {
                 // 원본을 못 찾은 취소 알림은 사용자가 직접 확인하도록 대기 목록에 남겨둠
+                continue
+            } else if (item.suggestedSpaceId == SecondPocket.DESTINATION_ID && item.parsedType == TransactionType.TRANSFER) {
+                // 비상금을 고른 뒤 이체 쌍으로 묶인 항목: 넣기인지 꺼내기인지 알 수 없어 직접 확인하도록 남겨둠
                 continue
             } else {
                 // 저장 공간에 없는 카테고리가 남아 있지 않도록 공간 기준으로 다시 맞춤

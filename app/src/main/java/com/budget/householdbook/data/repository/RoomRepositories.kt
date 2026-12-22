@@ -6,6 +6,7 @@ import com.budget.householdbook.data.local.dao.CategoryDao
 import com.budget.householdbook.data.local.dao.LedgerSpaceDao
 import com.budget.householdbook.data.local.dao.MealSavingDao
 import com.budget.householdbook.data.local.dao.PendingTransactionDao
+import com.budget.householdbook.data.local.dao.PocketDao
 import com.budget.householdbook.data.local.dao.RuleDao
 import com.budget.householdbook.data.local.dao.TransactionDao
 import com.budget.householdbook.data.local.entity.CategoryEntity
@@ -14,6 +15,7 @@ import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.MealSavingLogEntity
 import com.budget.householdbook.data.local.entity.MerchantCategoryRuleEntity
 import com.budget.householdbook.data.local.entity.PendingTransactionEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.MealPeriodTotal
@@ -24,6 +26,7 @@ import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.MealRepository
 import com.budget.householdbook.domain.repository.PendingQueueRepository
+import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
 import com.budget.householdbook.domain.repository.TransactionRunner
 import kotlinx.coroutines.flow.Flow
@@ -126,4 +129,10 @@ class RoomAutomationRuleRepository(private val dao: RuleDao) : AutomationRuleRep
     override suspend fun deleteIgnoredKeyword(id: Long) = dao.deleteIgnoredKeyword(id)
     override suspend fun getAllMerchantRules(): List<MerchantCategoryRuleEntity> = dao.getAllMerchantRules()
     override suspend fun upsertMerchantRule(rule: MerchantCategoryRuleEntity) = dao.upsertMerchantRule(rule)
+}
+
+class RoomPocketRepository(private val dao: PocketDao) : PocketRepository {
+    override fun observeEntries(): Flow<List<PocketEntryEntity>> = dao.observeEntries()
+    override suspend fun upsert(entry: PocketEntryEntity): Long = dao.upsert(entry)
+    override suspend fun delete(id: Long) = dao.delete(id)
 }

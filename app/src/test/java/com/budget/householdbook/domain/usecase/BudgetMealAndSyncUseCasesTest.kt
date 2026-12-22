@@ -358,6 +358,7 @@ class BudgetMealAndSyncUseCasesTest {
             ruleRepository = FakeAutomationRuleRepository(),
             transactionRepository = transactions,
             mealRepository = FakeMealRepository(),
+            pocketRepository = FakePocketRepository(),
             kbRepository = FakeKbQuickInquiryRepository(),
             sharedSyncRepository = FakeSharedSyncRepository(),
             calculateBudgetSummary = CalculateBudgetSummaryUseCase()

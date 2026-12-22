@@ -93,6 +93,31 @@ class MigrationTest {
     }
 
     @Test
+    fun v3에서_v4로_올리면_거래는_그대로이고_비상금_기록을_넣을_수_있다() {
+        helper.createDatabase(TEST_DB, 3).apply {
+            insertTransaction(id = 1, remoteId = "r-1", amount = 18_900)
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 4, true, Migrations.MIGRATION_3_4)
+
+        db.query("SELECT remoteId, amount FROM transactions").use { cursor ->
+            assertEquals(1, cursor.count)
+            assertTrue(cursor.moveToFirst())
+            assertEquals("r-1", cursor.getString(0))
+            assertEquals(18_900L, cursor.getLong(1))
+        }
+        db.execSQL(
+            "INSERT INTO pocket_entries (direction, amount, linkedToPersonal, title, memo, originQueueId, occurredAt) " +
+                "VALUES ('DEPOSIT', 300000, 1, '', '', NULL, 0)"
+        )
+        db.query("SELECT COUNT(*) FROM pocket_entries").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(0))
+        }
+    }
+
+    @Test
     fun 모든_마이그레이션을_거친_DB를_Room이_정상적으로_연다() {
         helper.createDatabase(TEST_DB, 1).close()
 

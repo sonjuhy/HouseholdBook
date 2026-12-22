@@ -11,6 +11,7 @@ import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.MealSavingLogEntity
 import com.budget.householdbook.data.local.entity.MerchantCategoryRuleEntity
 import com.budget.householdbook.data.local.entity.PendingTransactionEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.MealPeriodTotal
@@ -286,4 +287,16 @@ interface RuleDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMerchantRule(rule: MerchantCategoryRuleEntity)
+}
+
+@Dao
+interface PocketDao {
+    @Query("SELECT * FROM pocket_entries ORDER BY occurredAt DESC, id DESC")
+    fun observeEntries(): Flow<List<PocketEntryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: PocketEntryEntity): Long
+
+    @Query("DELETE FROM pocket_entries WHERE id = :id")
+    suspend fun delete(id: Long)
 }

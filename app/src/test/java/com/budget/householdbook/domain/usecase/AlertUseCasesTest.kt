@@ -50,10 +50,11 @@ class AlertUseCasesTest {
     private val transactions = FakeTransactionRepository()
     private val pending = FakePendingQueueRepository()
     private val sync = FakeSharedSyncRepository()
+    private val pocket = FakePocketRepository()
     private val notifier = FakeAppNotifier()
     private val alertState = FakeAlertStateRepository()
 
-    private val approve = ApprovePendingItemUseCase(ImmediateTransactionRunner(), pending, transactions, spaces, rules, settings, sync)
+    private val approve = ApprovePendingItemUseCase(ImmediateTransactionRunner(), pending, transactions, spaces, rules, settings, sync, pocket)
     private val quickSave = QuickSavePendingUseCase(pending, categories, rules, approve)
 
     private fun pendingItem(
@@ -139,7 +140,7 @@ class AlertUseCasesTest {
 
     @Test
     fun `예산의 80퍼센트와 100퍼센트를 넘을 때 주기마다 한 번씩 알린다`() = runTest {
-        val check = CheckBudgetAlertUseCase(spaces, transactions, alertState, notifier)
+        val check = CheckBudgetAlertUseCase(spaces, transactions, pocket, alertState, notifier)
 
         transactions.state.value = listOf(expense(1, 70_000))
         check(shared, today)
@@ -165,7 +166,7 @@ class AlertUseCasesTest {
 
     @Test
     fun `알림이 꺼져 예산 알림을 못 보냈으면 켠 뒤 다시 보낸다`() = runTest {
-        val check = CheckBudgetAlertUseCase(spaces, transactions, alertState, notifier)
+        val check = CheckBudgetAlertUseCase(spaces, transactions, pocket, alertState, notifier)
         transactions.state.value = listOf(expense(1, 85_000))
 
         notifier.canDeliver = false
@@ -180,7 +181,7 @@ class AlertUseCasesTest {
 
     @Test
     fun `취소된 거래와 수입은 예산 사용액에 넣지 않고, 목표 예산이 없으면 알리지 않는다`() = runTest {
-        val check = CheckBudgetAlertUseCase(spaces, transactions, alertState, notifier)
+        val check = CheckBudgetAlertUseCase(spaces, transactions, pocket, alertState, notifier)
         transactions.state.value = listOf(
             expense(1, 90_000).copy(isCanceled = true),
             expense(2, 90_000).copy(type = TransactionType.INCOME),
@@ -202,7 +203,7 @@ class AlertUseCasesTest {
 
     @Test
     fun `수입이 들어오면 쓸 수 있는 금액이 늘어 예산 알림이 그만큼 늦게 온다`() = runTest {
-        val check = CheckBudgetAlertUseCase(spaces, transactions, alertState, notifier)
+        val check = CheckBudgetAlertUseCase(spaces, transactions, pocket, alertState, notifier)
 
         // 목표 100,000 + 수입 50,000 = 150,000 중 85,000 (57%) → 알림 없음
         transactions.state.value = listOf(

@@ -13,6 +13,7 @@ import com.budget.householdbook.data.repository.RoomCategoryRepository
 import com.budget.householdbook.data.repository.RoomLedgerSpaceRepository
 import com.budget.householdbook.data.repository.RoomMealRepository
 import com.budget.householdbook.data.repository.RoomPendingQueueRepository
+import com.budget.householdbook.data.repository.RoomPocketRepository
 import com.budget.householdbook.data.repository.RoomTransactionRepository
 import com.budget.householdbook.data.repository.RoomTransactionRunner
 import com.budget.householdbook.data.sync.FirebaseSharedSyncRepository
@@ -26,6 +27,7 @@ import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.MealRepository
 import com.budget.householdbook.domain.repository.MealWidgetRefresher
 import com.budget.householdbook.domain.repository.PendingQueueRepository
+import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.SharedSyncRepository
 import com.budget.householdbook.domain.repository.LocalDataResetter
@@ -90,6 +92,11 @@ import com.budget.householdbook.domain.usecase.LinkCancelToTransactionUseCase
 import com.budget.householdbook.domain.usecase.MealUseCases
 import com.budget.householdbook.domain.usecase.ObserveHouseholdOverviewUseCase
 import com.budget.householdbook.domain.usecase.PendingQueueUseCases
+import com.budget.householdbook.domain.usecase.PocketUseCases
+import com.budget.householdbook.domain.usecase.SavePocketEntryUseCase
+import com.budget.householdbook.domain.usecase.DeletePocketEntryUseCase
+import com.budget.householdbook.domain.usecase.CalculateLedgerAnalysisUseCase
+import com.budget.householdbook.domain.usecase.ObserveLedgerAnalysisUseCase
 import com.budget.householdbook.domain.usecase.RecordHomeCookedMealUseCase
 import com.budget.householdbook.domain.usecase.RecordCustomMealSavingUseCase
 import com.budget.householdbook.domain.usecase.RunKbQuickInquiryUseCase
@@ -141,6 +148,7 @@ val databaseModule = module {
     single { get<AppDatabase>().transactionDao() }
     single { get<AppDatabase>().mealSavingDao() }
     single { get<AppDatabase>().ruleDao() }
+    single { get<AppDatabase>().pocketDao() }
 }
 
 /** 데이터 소스(DataStore, Keystore, Firebase, WorkManager, 스크래퍼) + 도메인 저장소 인터페이스 구현체 */
@@ -158,6 +166,7 @@ val repositoryModule = module {
     singleOf(::RoomPendingQueueRepository) { bind<PendingQueueRepository>() }
     singleOf(::RoomTransactionRepository) { bind<TransactionRepository>() }
     singleOf(::RoomMealRepository) { bind<MealRepository>() }
+    singleOf(::RoomPocketRepository) { bind<PocketRepository>() }
     singleOf(::RoomAutomationRuleRepository) { bind<AutomationRuleRepository>() }
     singleOf(::FirebaseSharedSyncRepository) { bind<SharedSyncRepository>() }
     single<LocalDataResetter> { AndroidLocalDataResetter(androidContext()) }
@@ -173,7 +182,7 @@ val repositoryModule = module {
     // 휴대폰 알림 (새 결제 · 예산 · 자동 기록 상태)
     single { AndroidAppNotifier(androidContext()) } bind AppNotifier::class
     single<AlertStateRepository> { AlertStateDataStore(androidContext()) }
-    single { BudgetAlertMonitor(get(), get(), get()) }
+    single { BudgetAlertMonitor(get(), get(), get(), get()) }
     single { PendingAlertCleaner(get(), get()) }
 }
 
@@ -227,6 +236,12 @@ val useCaseModule = module {
     factoryOf(::UpdateMealPriceConfigUseCase)
     factoryOf(::GetMealWidgetSummaryUseCase)
 
+    // 비상금 · 분석
+    factoryOf(::SavePocketEntryUseCase)
+    factoryOf(::DeletePocketEntryUseCase)
+    factoryOf(::CalculateLedgerAnalysisUseCase)
+    factoryOf(::ObserveLedgerAnalysisUseCase)
+
     // 계정 · 설정
     factoryOf(::UpdateSharedMembersUseCase)
     factoryOf(::UpdateUserTierUseCase)
@@ -262,6 +277,7 @@ val useCaseModule = module {
     factoryOf(::TransactionUseCases)
     factoryOf(::CategoryUseCases)
     factoryOf(::MealUseCases)
+    factoryOf(::PocketUseCases)
     factoryOf(::AccountUseCases)
     factoryOf(::SettingsUseCases)
 }

@@ -2,6 +2,7 @@ package com.budget.householdbook.core.notification
 
 import com.budget.householdbook.core.common.BillingCycleCalculator
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
+import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
 import com.budget.householdbook.domain.usecase.CheckBudgetAlertUseCase
 import kotlinx.coroutines.CoroutineScope
@@ -13,7 +14,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 class BudgetAlertMonitor(
     private val spaceRepository: LedgerSpaceRepository,
     private val transactionRepository: TransactionRepository,
+    private val pocketRepository: PocketRepository,
     private val checkBudgetAlert: CheckBudgetAlertUseCase
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -43,7 +44,8 @@ class BudgetAlertMonitor(
                         val period = BillingCycleCalculator.calculatePeriod(billingStartDay = space.billingStartDay)
                         transactionRepository
                             .observeTransactionsInPeriod(space.id, period.startMillis, period.endExclusiveMillis)
-                            .map { space.id }
+                            // 용돈에서 비상금으로 옮겨도 남은 예산이 바뀜
+                            .combine(pocketRepository.observeEntries()) { _, _ -> space.id }
                     }.merge()
                 }
                 .collect { spaceId -> runCatching { checkBudgetAlert(spaceId) } }

@@ -8,6 +8,7 @@ import com.budget.householdbook.data.local.entity.IgnoredKeywordEntity
 import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.MealSavingLogEntity
 import com.budget.householdbook.data.local.entity.PendingTransactionEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 
 /**
@@ -50,13 +51,15 @@ data class CategorySpendSummary(
 
 /**
  * 정산 주기 기준 목표 예산 대비 지출 요약 (대시보드 핵심 지표)
- * - 쓸 수 있는 금액 = 목표 예산 + 이번 주기 수입, 남은 예산 = 쓸 수 있는 금액 - 지출
+ * - 쓸 수 있는 금액 = 목표 예산 + 이번 주기 수입 - 비상금으로 옮긴 금액, 남은 예산 = 쓸 수 있는 금액 - 지출
  */
 data class BudgetSummary(
     val totalSpentAmount: Long = 0L,
     val totalIncomeAmount: Long = 0L,
     val totalTransferAmount: Long = 0L,
-    /** 목표 예산 + 수입 */
+    /** 비상금으로 옮긴 금액 (개인 용돈만, 음수면 비상금에서 받은 돈이 더 많음) */
+    val movedToPocketAmount: Long = 0L,
+    /** 목표 예산 + 수입 - 비상금으로 옮긴 금액 */
     val availableBudgetAmount: Long = 0L,
     val remainingBudgetAmount: Long = 0L,
     val budgetUsageRatio: Float = 0f,
@@ -84,6 +87,8 @@ data class HouseholdOverview(
     val kbCredentials: QuickInquiryCredentials,
     val syncStatusMessage: String,
     val budget: BudgetSummary,
+    /** 비상금 기록 (최근 순, 월과 상관없이 전체) */
+    val pocketEntries: List<PocketEntryEntity>,
     val totalMealCount: Int,
     val totalMealSavedAmount: Long
 )

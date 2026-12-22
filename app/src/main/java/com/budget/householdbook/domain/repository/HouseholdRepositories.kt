@@ -14,6 +14,7 @@ import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.MealSavingLogEntity
 import com.budget.householdbook.data.local.entity.MerchantCategoryRuleEntity
 import com.budget.householdbook.data.local.entity.PendingTransactionEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.data.sync.GoogleLoginResult
 import com.budget.householdbook.domain.model.QuickInquiryCredentials
@@ -111,6 +112,15 @@ interface MealRepository {
     suspend fun sumMealsInPeriod(spaceId: String, startMillis: Long, endExclusiveMillis: Long): MealPeriodTotal
     suspend fun insertMealLog(log: MealSavingLogEntity): Long
     suspend fun deleteMealLog(id: Long)
+}
+
+/** 비상금 넣기·꺼내기 기록 (이 휴대폰에만 저장) */
+interface PocketRepository {
+    /** 전체 기록 (최근 순) */
+    fun observeEntries(): Flow<List<PocketEntryEntity>>
+    /** id가 0이면 추가, 아니면 덮어씀 */
+    suspend fun upsert(entry: PocketEntryEntity): Long
+    suspend fun delete(id: Long)
 }
 
 /** 자동화 규칙 (무시 키워드, 가맹점 → 분류 학습) */

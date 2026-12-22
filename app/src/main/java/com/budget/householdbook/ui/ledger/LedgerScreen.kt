@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,8 @@ import com.budget.householdbook.core.designsystem.IosInsetGroupedCard
 import com.budget.householdbook.core.designsystem.IosSectionHeader
 import com.budget.householdbook.core.designsystem.IosSegmentedControl
 import com.budget.householdbook.data.local.entity.TransactionEntity
+import com.budget.householdbook.domain.model.AnalysisQuery
+import com.budget.householdbook.domain.model.LedgerAnalysis
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.ui.HouseholdUiState
 import com.budget.householdbook.ui.theme.ExpenseCoral
@@ -60,9 +63,13 @@ import com.budget.householdbook.ui.theme.IncomeBlue
 import com.budget.householdbook.ui.theme.IosSystemGray
 import com.budget.householdbook.ui.theme.TransferSlate
 
+private enum class LedgerTab(val label: String) { LIST("내역"), ANALYSIS("분석") }
+
 @Composable
 fun LedgerScreen(
     uiState: HouseholdUiState,
+    analysis: LedgerAnalysis?,
+    onAnalysisQueryChange: (AnalysisQuery) -> Unit,
     onChangeMonthOffset: (Int) -> Unit,
     onAddManualTransaction: (
         spaceId: String,
@@ -78,6 +85,7 @@ fun LedgerScreen(
     onDeleteTransaction: (Long) -> Unit,
     onEditTransaction: (transactionId: Long, edit: TransactionEdit) -> Unit
 ) {
+    var tab by rememberSaveable { mutableStateOf(LedgerTab.LIST) }
     var selectedFilter by remember { mutableStateOf<TransactionType?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var deletingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
@@ -101,144 +109,164 @@ fun LedgerScreen(
         uiState.allCategories.associateBy { it.id }
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item { Spacer(modifier = Modifier.height(2.dp)) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        IosSegmentedControl(
+            items = LedgerTab.entries,
+            selectedItem = tab,
+            onItemSelected = { tab = it },
+            labelProvider = { it.label },
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
+        )
 
-        // 정산 주기 네비게이터 및 iOS Segmented 필터
-        item {
-            IosInsetGroupedCard(contentPadding = PaddingValues(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { onChangeMonthOffset(-1) },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ChevronLeft,
-                            contentDescription = "이전 주기",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = uiState.billingPeriod.periodLabel,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${uiState.currentSpace.name} (${filteredTransactions.size}건)",
-                            fontSize = 12.sp,
-                            color = IosSystemGray
-                        )
-                    }
-                    IconButton(
-                        onClick = { onChangeMonthOffset(1) },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "다음 주기",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                IosSegmentedControl(
-                    items = filterOptions,
-                    selectedItem = selectedFilter,
-                    onItemSelected = { selectedFilter = it },
-                    labelProvider = { type -> type?.displayName ?: "전체" }
-                )
-            }
-        }
-
-        // 섹션 헤더 + 우측 [+ 직접 추가] iOS 액션
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        if (tab == LedgerTab.ANALYSIS) {
+            LedgerAnalysisScreen(
+                analysis = analysis,
+                space = uiState.currentSpace,
+                categories = uiState.allCategories,
+                onQueryChange = onAnalysisQueryChange,
+                onTransactionClick = { editingTransaction = it }
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                IosSectionHeader(
-                    title = "확정 거래 내역",
-                    modifier = Modifier.weight(1f)
-                )
-                IosFilledButton(
-                    text = "직접 입력",
-                    onClick = { showAddDialog = true },
-                    icon = Icons.Default.Add
-                )
-            }
-        }
+                item { Spacer(modifier = Modifier.height(0.dp)) }
 
-        // Apple iOS UITableView.Style.insetGrouped 단일 그룹 카드 내 헤어라인 구분 리스트
-        item {
-            if (filteredTransactions.isEmpty()) {
-                IosInsetGroupedCard(contentPadding = PaddingValues(28.dp)) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "표시할 거래 내역이 없습니다.",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "우측 상단 '직접 입력' 버튼이나 대기내역 탭에서 내역을 추가해보세요.",
-                            fontSize = 12.sp,
-                            color = IosSystemGray
-                        )
-                    }
-                }
-            } else {
-                IosInsetGroupedCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-                    filteredTransactions.forEachIndexed { index, tx ->
-                        if (index > 0) {
-                            IosHairlineDivider()
+                // 정산 주기 네비게이터 및 iOS Segmented 필터
+                item {
+                    IosInsetGroupedCard(contentPadding = PaddingValues(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { onChangeMonthOffset(-1) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ChevronLeft,
+                                    contentDescription = "이전 주기",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = uiState.billingPeriod.periodLabel,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${uiState.currentSpace.name} (${filteredTransactions.size}건)",
+                                    fontSize = 12.sp,
+                                    color = IosSystemGray
+                                )
+                            }
+                            IconButton(
+                                onClick = { onChangeMonthOffset(1) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = "다음 주기",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
-                        val parentCat = catMap[tx.categoryId]
-                        val subCat = tx.subCategoryId?.let { catMap[it] }
-                        IosTransactionRow(
-                            tx = tx,
-                            categoryLabel = buildString {
-                                append(parentCat?.emoji ?: "🏷️")
-                                append(" ")
-                                append(parentCat?.name ?: "미분류")
-                                if (subCat != null) {
-                                    append(" › ")
-                                    append(subCat.emoji)
-                                    append(" ")
-                                    append(subCat.name)
-                                }
-                            },
-                            onEdit = { editingTransaction = tx },
-                            onCancel = { onCancelTransaction(tx.id) },
-                            onRestore = { onRestoreCanceledTransaction(tx.id) },
-                            // 삭제는 되돌릴 수 없으므로 한 번 더 확인
-                            onDelete = { deletingTransaction = tx }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        IosSegmentedControl(
+                            items = filterOptions,
+                            selectedItem = selectedFilter,
+                            onItemSelected = { selectedFilter = it },
+                            labelProvider = { type -> type?.displayName ?: "전체" }
                         )
                     }
                 }
+
+                // 섹션 헤더 + 우측 [+ 직접 추가] iOS 액션
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IosSectionHeader(
+                            title = "확정 거래 내역",
+                            modifier = Modifier.weight(1f)
+                        )
+                        IosFilledButton(
+                            text = "직접 입력",
+                            onClick = { showAddDialog = true },
+                            icon = Icons.Default.Add
+                        )
+                    }
+                }
+
+                // Apple iOS UITableView.Style.insetGrouped 단일 그룹 카드 내 헤어라인 구분 리스트
+                item {
+                    if (filteredTransactions.isEmpty()) {
+                        IosInsetGroupedCard(contentPadding = PaddingValues(28.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "표시할 거래 내역이 없습니다.",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "우측 상단 '직접 입력' 버튼이나 대기내역 탭에서 내역을 추가해보세요.",
+                                    fontSize = 12.sp,
+                                    color = IosSystemGray
+                                )
+                            }
+                        }
+                    } else {
+                        IosInsetGroupedCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                            filteredTransactions.forEachIndexed { index, tx ->
+                                if (index > 0) {
+                                    IosHairlineDivider()
+                                }
+                                val parentCat = catMap[tx.categoryId]
+                                val subCat = tx.subCategoryId?.let { catMap[it] }
+                                IosTransactionRow(
+                                    tx = tx,
+                                    categoryLabel = buildString {
+                                        append(parentCat?.emoji ?: "🏷️")
+                                        append(" ")
+                                        append(parentCat?.name ?: "미분류")
+                                        if (subCat != null) {
+                                            append(" › ")
+                                            append(subCat.emoji)
+                                            append(" ")
+                                            append(subCat.name)
+                                        }
+                                    },
+                                    onEdit = { editingTransaction = tx },
+                                    onCancel = { onCancelTransaction(tx.id) },
+                                    onRestore = { onRestoreCanceledTransaction(tx.id) },
+                                    // 삭제는 되돌릴 수 없으므로 한 번 더 확인
+                                    onDelete = { deletingTransaction = tx }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item { Spacer(modifier = Modifier.height(104.dp)) }
             }
         }
-
-        item { Spacer(modifier = Modifier.height(104.dp)) }
     }
 
     editingTransaction?.let { tx ->

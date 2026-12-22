@@ -49,6 +49,12 @@ data class MealUseCases(
     val updatePriceConfig: UpdateMealPriceConfigUseCase
 )
 
+/** 비상금 넣기·꺼내기 */
+data class PocketUseCases(
+    val save: SavePocketEntryUseCase,
+    val delete: DeletePocketEntryUseCase
+)
+
 /** [Pro] 구글 계정·플랜·함께 쓰기 */
 data class AccountUseCases(
     val signIn: SignInWithGoogleUseCase,

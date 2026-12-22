@@ -17,6 +17,7 @@ import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.PendingQueueRepository
+import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -87,6 +88,7 @@ class QuickSavePendingUseCase(
 class CheckBudgetAlertUseCase(
     private val spaceRepository: LedgerSpaceRepository,
     private val transactionRepository: TransactionRepository,
+    private val pocketRepository: PocketRepository,
     private val alertStateRepository: AlertStateRepository,
     private val notifier: AppNotifier
 ) {
@@ -103,7 +105,13 @@ class CheckBudgetAlertUseCase(
         val income = active.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
 
         // 수입이 있으면 쓸 수 있는 금액이 늘어나므로 그만큼 늦게 알림
-        val level = BudgetAlertLevel.of(spent, space.targetBudgetAmount + income)
+        val movedToPocket = pocketRepository.observeEntries().first().movedToPocketFrom(space, period)
+        val available = space.targetBudgetAmount + income - movedToPocket
+        val level = when {
+            // 예산을 모두 비상금으로 옮긴 뒤 쓴 경우
+            available <= 0L && spent > 0L -> BudgetAlertLevel.EXCEEDED
+            else -> BudgetAlertLevel.of(spent, available)
+        }
         if (level == BudgetAlertLevel.NONE) return
 
         val periodStart = period.startDate.toString()
@@ -119,6 +127,7 @@ class CheckBudgetAlertUseCase(
                 spent = spent,
                 target = space.targetBudgetAmount,
                 income = income,
+                movedToPocket = movedToPocket,
                 remainingDays = period.remainingDays
             )
         )

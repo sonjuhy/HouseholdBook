@@ -75,6 +75,7 @@ import com.budget.householdbook.domain.model.CategoryDefaults
 import com.budget.householdbook.domain.model.IngestionSource
 import com.budget.householdbook.domain.model.NotificationSources
 import com.budget.householdbook.domain.model.QueueKind
+import com.budget.householdbook.domain.model.SecondPocket
 import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.ui.HouseholdUiState
@@ -283,6 +284,18 @@ fun PendingQueueScreen(
                     onOpenSplit = { splittingItem = item },
                     onApplyMatchedCancel = { onApplyMatchedCancel(item.id) },
                     onOpenCancelLink = { linkingCancelItem = item },
+                    onRefundToPocket = {
+                        onApproveSingle(
+                            item.id,
+                            SecondPocket.DESTINATION_ID,
+                            TransactionType.INCOME,
+                            item.parsedAmount,
+                            item.parsedMerchant,
+                            "결제 취소 환불",
+                            0L,
+                            null
+                        )
+                    },
                     onOpenDismiss = { dismissingItem = item },
                     onUpdateClassification = { spaceId, type, catId, subId ->
                         onUpdateClassification(item.id, spaceId, type, catId, subId)
@@ -355,7 +368,7 @@ fun PendingQueueScreen(
         var merchantText by remember(item) { mutableStateOf(item.parsedMerchant) }
         var memoText by remember(item) { mutableStateOf("") }
         var selectedSpaceId by remember(item) { mutableStateOf(item.suggestedSpaceId) }
-        var selectedType by remember(item) { mutableStateOf(item.parsedType) }
+        var selectedType by remember(item) { mutableStateOf(item.effectiveType()) }
 
         val spaceCats = uiState.allCategories.filter { it.spaceId == selectedSpaceId }
         val initialCategory = remember(item) {
@@ -391,16 +404,17 @@ fun PendingQueueScreen(
                         fontSize = 12.sp,
                         color = IosSystemGray
                     )
-                    uiState.spaces.firstOrNull { it.id == selectedSpaceId }?.let { selectedSpace ->
-                        IosSegmentedControl(
-                            items = uiState.spaces,
-                            selectedItem = selectedSpace,
-                            onItemSelected = { selectSpace(it.id) },
-                            labelProvider = { it.shortLabel() }
-                        )
-                    }
                     IosSegmentedControl(
-                        items = TransactionType.entries,
+                        items = saveDestinations(uiState),
+                        selectedItem = selectedSpaceId,
+                        onItemSelected = { id ->
+                            selectSpace(id)
+                            if (id == SecondPocket.DESTINATION_ID) selectedType = SecondPocket.typeFor(selectedType, item.queueKind)
+                        },
+                        labelProvider = { destinationLabel(uiState, it) }
+                    )
+                    IosSegmentedControl(
+                        items = typeOptions(selectedSpaceId),
                         selectedItem = selectedType,
                         onItemSelected = { next ->
                             selectedType = next
@@ -408,7 +422,7 @@ fun PendingQueueScreen(
                             selectedCatId = catId ?: selectedCatId
                             selectedSubId = subId
                         },
-                        labelProvider = { it.displayName }
+                        labelProvider = { typeLabel(selectedSpaceId, it) }
                     )
                     OutlinedTextField(
                         value = merchantText,
@@ -432,16 +446,20 @@ fun PendingQueueScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    IosCategorySelectorField(
-                        spaceCategories = spaceCats,
-                        selectedCategoryId = selectedCatId,
-                        selectedSubCategoryId = selectedSubId,
-                        onCategorySelected = { catId, subId ->
-                            selectedCatId = catId
-                            selectedSubId = subId
-                        },
-                        label = "분류"
-                    )
+                    if (selectedSpaceId == SecondPocket.DESTINATION_ID) {
+                        PocketDestinationNote(selectedType)
+                    } else {
+                        IosCategorySelectorField(
+                            spaceCategories = spaceCats,
+                            selectedCategoryId = selectedCatId,
+                            selectedSubCategoryId = selectedSubId,
+                            onCategorySelected = { catId, subId ->
+                                selectedCatId = catId
+                                selectedSubId = subId
+                            },
+                            label = "분류"
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -690,13 +708,15 @@ private fun PendingQueueItemCard(
     onOpenSplit: () -> Unit,
     onApplyMatchedCancel: () -> Unit,
     onOpenCancelLink: () -> Unit,
+    onRefundToPocket: () -> Unit,
     onOpenDismiss: () -> Unit,
     onUpdateClassification: (spaceId: String, type: TransactionType, categoryId: Long?, subCategoryId: Long?) -> Unit
 ) {
     // 공간·유형·분류는 대기 항목(DB)에 저장된 값을 그대로 보여주고, 바꾸면 즉시 저장
     // → 일괄 승인·수정·분할·스크롤 후에도 고른 값이 유지됨
     val selectedSpaceId = item.suggestedSpaceId
-    val selectedType = item.parsedType
+    val isPocket = selectedSpaceId == SecondPocket.DESTINATION_ID
+    val selectedType = item.effectiveType()
     val spaceCats: List<CategoryEntity> = uiState.allCategories.filter { it.spaceId == selectedSpaceId }
     val (selectedCatId, selectedSubId) = CategoryDefaults.pick(
         spaceCategories = spaceCats,
@@ -847,6 +867,12 @@ private fun PendingQueueItemCard(
                             )
                         }
                     }
+                    // 비상금으로 결제한 것이면 연결할 장부 내역이 없으므로 환불로 다시 넣음
+                    IosTintedButton(
+                        text = "🐷 비상금에 환불로 넣기",
+                        onClick = onRefundToPocket,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 // 1) 유형: [지출 | 수입 | 이체/제외] (이체/제외는 지출·수입 합계에서 빠짐, 어디에 저장할지와는 별개)
@@ -865,20 +891,19 @@ private fun PendingQueueItemCard(
                             .padding(end = 12.dp)
                     )
                     IosSegmentedControl(
-                        items = TransactionType.entries,
+                        items = typeOptions(selectedSpaceId),
                         selectedItem = selectedType,
                         onItemSelected = { type ->
                             val (catId, subId) = CategoryDefaults.pickForType(spaceCats, type, selectedCatId, selectedSubId)
                             onUpdateClassification(selectedSpaceId, type, catId, subId)
                         },
-                        labelProvider = { it.displayName },
+                        labelProvider = { typeLabel(selectedSpaceId, it) },
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                // 2) 저장할 곳: [공용 | 개인] (추천 공간이 미리 선택됨)
-                val selectedSpace = uiState.spaces.firstOrNull { it.id == selectedSpaceId }
-                if (selectedSpace != null) {
+                // 2) 저장할 곳: [개인 | 공용 | 비상금] (추천 공간이 미리 선택됨)
+                if (uiState.spaces.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -894,26 +919,37 @@ private fun PendingQueueItemCard(
                                 .padding(end = 12.dp)
                         )
                         IosSegmentedControl(
-                            items = uiState.spaces,
-                            selectedItem = selectedSpace,
+                            items = saveDestinations(uiState),
+                            selectedItem = selectedSpaceId,
                             // 공간을 바꾸면 카테고리는 새 공간 기준으로 다시 고름 (이전 공간 카테고리가 남지 않도록)
-                            onItemSelected = { space -> onUpdateClassification(space.id, selectedType, null, null) },
-                            labelProvider = { it.shortLabel() },
+                            onItemSelected = { id ->
+                                val type = if (id == SecondPocket.DESTINATION_ID) {
+                                    SecondPocket.typeFor(selectedType, item.queueKind)
+                                } else {
+                                    selectedType
+                                }
+                                onUpdateClassification(id, type, null, null)
+                            },
+                            labelProvider = { destinationLabel(uiState, it) },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
 
                 // 3) 방안 1: 1줄 브레드크럼 카테고리 셀렉터 바 (클릭 시 2-Pane iOS 바텀시트 오픈)
-                IosCategorySelectorField(
-                    spaceCategories = spaceCats,
-                    selectedCategoryId = selectedCatId ?: 1L,
-                    selectedSubCategoryId = selectedSubId,
-                    onCategorySelected = { catId, subId ->
-                        onUpdateClassification(selectedSpaceId, selectedType, catId, subId)
-                    },
-                    label = "분류"
-                )
+                if (isPocket) {
+                    PocketDestinationNote(selectedType)
+                } else {
+                    IosCategorySelectorField(
+                        spaceCategories = spaceCats,
+                        selectedCategoryId = selectedCatId ?: 1L,
+                        selectedSubCategoryId = selectedSubId,
+                        onCategorySelected = { catId, subId ->
+                            onUpdateClassification(selectedSpaceId, selectedType, catId, subId)
+                        },
+                        label = "분류"
+                    )
+                }
             }
 
             IosHairlineDivider()
@@ -944,7 +980,7 @@ private fun PendingQueueItemCard(
                     icon = Icons.Default.Edit
                 )
                 IosFilledButton(
-                    text = "${uiState.spaces.firstOrNull { it.id == selectedSpaceId }?.shortLabel() ?: ""}에 저장",
+                    text = "${if (isPocket) "비상금" else uiState.spaces.firstOrNull { it.id == selectedSpaceId }?.shortLabel().orEmpty()}에 저장",
                     onClick = {
                         onQuickApprove(selectedSpaceId, selectedType, selectedCatId ?: 1L, selectedSubId)
                     },
@@ -1088,4 +1124,42 @@ private fun CancelTargetPickerDialog(
 private fun pendingSpaceSummary(uiState: HouseholdUiState): String =
     uiState.spaces.joinToString(" · ") { space ->
         "${space.shortLabel()} ${uiState.pendingQueue.count { it.suggestedSpaceId == space.id }}건"
+    } + uiState.pendingQueue.count { it.suggestedSpaceId == SecondPocket.DESTINATION_ID }
+        .let { if (it > 0) " · 비상금 ${it}건" else "" }
+
+/** 대기 내역을 저장할 수 있는 곳: 장부들 + 비상금 */
+private fun saveDestinations(uiState: HouseholdUiState): List<String> =
+    uiState.spaces.map { it.id } + SecondPocket.DESTINATION_ID
+
+private fun destinationLabel(uiState: HouseholdUiState, id: String): String =
+    if (id == SecondPocket.DESTINATION_ID) "비상금" else uiState.spaces.firstOrNull { it.id == id }?.shortLabel().orEmpty()
+
+/** 비상금은 넣기·꺼내기뿐이라 이체/제외를 고를 수 없음 */
+private fun typeOptions(destinationId: String): List<TransactionType> =
+    if (destinationId == SecondPocket.DESTINATION_ID) {
+        listOf(TransactionType.EXPENSE, TransactionType.INCOME)
+    } else {
+        TransactionType.entries
     }
+
+private fun typeLabel(destinationId: String, type: TransactionType): String = when {
+    destinationId != SecondPocket.DESTINATION_ID -> type.displayName
+    type == TransactionType.INCOME -> "넣기"
+    else -> "꺼내 씀"
+}
+
+private fun PendingTransactionEntity.effectiveType(): TransactionType =
+    if (suggestedSpaceId == SecondPocket.DESTINATION_ID) SecondPocket.typeFor(parsedType, queueKind) else parsedType
+
+@Composable
+private fun PocketDestinationNote(type: TransactionType) {
+    Text(
+        text = if (type == TransactionType.INCOME) {
+            "비상금 잔액이 늘고, 예산에는 영향이 없어요."
+        } else {
+            "비상금 잔액에서 빠지고, 예산에는 영향이 없어요."
+        },
+        fontSize = 12.sp,
+        color = IosSystemGray
+    )
+}

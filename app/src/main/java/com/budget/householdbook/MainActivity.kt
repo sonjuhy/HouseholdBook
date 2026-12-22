@@ -73,6 +73,9 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.android.ext.android.inject
 import android.content.Intent
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.budget.householdbook.domain.model.SecondPocket
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import com.budget.householdbook.data.ingestion.notification.FinancialNotificationListenerService
@@ -210,6 +213,9 @@ private fun HouseholdBookRootScreen(
         }
     }
 
+    // 홈 상단의 세 번째 칸(비상금). 장부 선택과는 별개라 다른 탭에서는 마지막에 보던 장부가 그대로 열림
+    var showPocket by rememberSaveable { mutableStateOf(false) }
+
     // 알림을 눌러 들어온 경우 해당 탭으로 (새 결제 → 대기내역, 예산 → 홈 등)
     LaunchedEffect(requestedTab, backStackEntry != null) {
         val tab = requestedTab ?: return@LaunchedEffect
@@ -220,6 +226,8 @@ private fun HouseholdBookRootScreen(
             MainActivity.TAB_SETTINGS -> TopLevelDestination.SETTINGS
             else -> TopLevelDestination.DASHBOARD
         }
+        // 예산 알림으로 들어오면 비상금이 아니라 예산이 보이도록
+        if (destination == TopLevelDestination.DASHBOARD) showPocket = false
         navController.navigateToTopLevel(destination)
         onRequestedTabHandled()
     }
@@ -234,7 +242,15 @@ private fun HouseholdBookRootScreen(
                 currentTabTitle = currentDestination.headerTitle,
                 // 대기내역은 모든 공간의 항목을 함께 보여주고 저장 공간은 카드에서 고르므로 상단 전환을 숨김
                 showSpaceSwitcher = currentDestination != TopLevelDestination.QUEUE,
-                onSelectSpace = { viewModel.selectSpace(it) },
+                // 비상금은 홈에서만 (월 단위 장부가 아니므로 장부·집밥절약에는 없음)
+                showPocketOption = currentDestination == TopLevelDestination.DASHBOARD,
+                isPocketSelected = showPocket,
+                onSelectSpace = {
+                    showPocket = false
+                    // 비상금을 보다가 원래 장부로 돌아온 것이면 보던 달을 그대로 둠
+                    if (it != uiState.currentSpace.id) viewModel.selectSpace(it)
+                },
+                onSelectPocket = { showPocket = true },
                 onToggleDarkMode = { viewModel.toggleDarkMode(isDarkTheme) }
             )
         },
@@ -259,6 +275,8 @@ private fun HouseholdBookRootScreen(
                 navController = navController,
                 uiState = uiState,
                 viewModel = viewModel,
+                showPocket = showPocket,
+                onLeavePocket = { showPocket = false },
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -282,7 +300,10 @@ private fun IosNavigationHeader(
     isDarkTheme: Boolean,
     currentTabTitle: String,
     showSpaceSwitcher: Boolean,
+    showPocketOption: Boolean,
+    isPocketSelected: Boolean,
     onSelectSpace: (String) -> Unit,
+    onSelectPocket: () -> Unit,
     onToggleDarkMode: () -> Unit
 ) {
     Surface(
@@ -365,7 +386,21 @@ private fun IosNavigationHeader(
                 }
 
                 // Apple iOS UISegmentedControl 슬라이딩 공간 피커
-                if (showSpaceSwitcher && uiState.spaces.isNotEmpty()) {
+                if (showPocketOption && uiState.spaces.isNotEmpty()) {
+                    // 홈: [용돈 | 생활비 | 비상금] 세 칸 (좁아서 짧은 이름)
+                    IosSegmentedControl(
+                        items = uiState.spaces.map { it.id } + SecondPocket.DESTINATION_ID,
+                        selectedItem = if (isPocketSelected) SecondPocket.DESTINATION_ID else uiState.currentSpace.id,
+                        onItemSelected = { id -> if (id == SecondPocket.DESTINATION_ID) onSelectPocket() else onSelectSpace(id) },
+                        labelProvider = { id ->
+                            when (uiState.spaces.firstOrNull { it.id == id }?.type) {
+                                null -> "🐷 비상금"
+                                SpaceType.SHARED -> "👥 생활비"
+                                SpaceType.PERSONAL -> "👤 용돈"
+                            }
+                        }
+                    )
+                } else if (showSpaceSwitcher && uiState.spaces.isNotEmpty()) {
                     IosSegmentedControl(
                         items = uiState.spaces,
                         selectedItem = uiState.currentSpace,

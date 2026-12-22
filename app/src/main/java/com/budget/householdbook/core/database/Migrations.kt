@@ -66,5 +66,26 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /** v3 → v4: 비상금 넣기·꺼내기 기록 테이블 추가 (기존 테이블은 그대로) */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `pocket_entries` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `direction` TEXT NOT NULL,
+                    `amount` INTEGER NOT NULL,
+                    `linkedToPersonal` INTEGER NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `memo` TEXT NOT NULL,
+                    `originQueueId` INTEGER,
+                    `occurredAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_pocket_entries_occurredAt` ON `pocket_entries` (`occurredAt`)")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }

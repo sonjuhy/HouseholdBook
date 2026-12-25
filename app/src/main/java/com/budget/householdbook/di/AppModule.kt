@@ -52,7 +52,10 @@ import com.budget.householdbook.domain.usecase.CancelTransactionUseCase
 import com.budget.householdbook.domain.usecase.RestoreCanceledTransactionUseCase
 import com.budget.householdbook.domain.usecase.CategoryUseCases
 import com.budget.householdbook.domain.usecase.SharedCategorySync
+import com.budget.householdbook.domain.usecase.CalculateFixedCostUseCase
 import com.budget.householdbook.domain.usecase.DeleteCategoryUseCase
+import com.budget.householdbook.domain.usecase.DeleteFixedCostItemUseCase
+import com.budget.householdbook.domain.usecase.SaveFixedCostItemUseCase
 import com.budget.householdbook.domain.usecase.DeleteIgnoredKeywordUseCase
 import com.budget.householdbook.domain.usecase.UpdateEnabledInstitutionsUseCase
 import com.budget.householdbook.domain.usecase.DeleteMealLogUseCase
@@ -240,6 +243,9 @@ val useCaseModule = module {
     factoryOf(::AddCategoryUseCase)
     factoryOf(::UpdateCategoryUseCase)
     factoryOf(::DeleteCategoryUseCase)
+    factoryOf(::SaveFixedCostItemUseCase)
+    factoryOf(::DeleteFixedCostItemUseCase)
+    factoryOf(::CalculateFixedCostUseCase)
     factoryOf(::UpdateSpaceBudgetUseCase)
     factoryOf(::CalculateBudgetSummaryUseCase)
     factoryOf(::ObserveHouseholdOverviewUseCase)

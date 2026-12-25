@@ -128,7 +128,9 @@ class RoomAutomationRuleRepository(private val dao: RuleDao) : AutomationRuleRep
     override suspend fun insertIgnoredKeyword(entity: IgnoredKeywordEntity) = dao.insertIgnoredKeyword(entity)
     override suspend fun deleteIgnoredKeyword(id: Long) = dao.deleteIgnoredKeyword(id)
     override suspend fun getAllMerchantRules(): List<MerchantCategoryRuleEntity> = dao.getAllMerchantRules()
+    override fun observeMerchantRules(): Flow<List<MerchantCategoryRuleEntity>> = dao.observeMerchantRules()
     override suspend fun upsertMerchantRule(rule: MerchantCategoryRuleEntity) = dao.upsertMerchantRule(rule)
+    override suspend fun deleteMerchantRule(id: Long) = dao.deleteMerchantRule(id)
 }
 
 class RoomPocketRepository(private val dao: PocketDao) : PocketRepository {

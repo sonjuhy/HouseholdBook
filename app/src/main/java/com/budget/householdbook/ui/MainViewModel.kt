@@ -17,6 +17,7 @@ import com.budget.householdbook.domain.model.AnalysisQuery
 import com.budget.householdbook.domain.model.CategoryGroup
 import com.budget.householdbook.domain.model.CategorySpendSummary
 import com.budget.householdbook.domain.model.FALLBACK_SHARED_SPACE
+import com.budget.householdbook.domain.model.FixedCostSummary
 import com.budget.householdbook.domain.model.HouseholdOverview
 import com.budget.householdbook.domain.model.IngestionSource
 import com.budget.householdbook.domain.model.FinancialInstitutions
@@ -33,6 +34,7 @@ import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.UserTier
 import com.budget.householdbook.domain.usecase.AccountUseCases
 import com.budget.householdbook.domain.usecase.AddCategoryResult
+import com.budget.householdbook.domain.usecase.SaveFixedCostItemResult
 import com.budget.householdbook.domain.usecase.CategoryUseCases
 import com.budget.householdbook.domain.usecase.IngestionUseCases
 import com.budget.householdbook.domain.usecase.InitializeAppUseCase
@@ -76,6 +78,9 @@ data class HouseholdUiState(
     val kbCredentials: QuickInquiryCredentials = QuickInquiryCredentials(),
     val syncStatusMessage: String = "",
     val totalSpentAmount: Long = 0L,
+    /** 고정비로 쓴 금액 (공통 생활비만, 예산에서 빼지 않음) */
+    val fixedCostAmount: Long = 0L,
+    val fixedCost: FixedCostSummary = FixedCostSummary(),
     val totalIncomeAmount: Long = 0L,
     val totalTransferAmount: Long = 0L,
     /** 이번 주기에 비상금으로 옮긴 금액 (개인 용돈만, 음수면 비상금에서 받은 돈이 더 많음) */
@@ -108,6 +113,8 @@ private fun HouseholdOverview.toUiState() = HouseholdUiState(
     kbCredentials = kbCredentials,
     syncStatusMessage = syncStatusMessage,
     totalSpentAmount = budget.totalSpentAmount,
+    fixedCostAmount = budget.fixedCostAmount,
+    fixedCost = fixedCost,
     totalIncomeAmount = budget.totalIncomeAmount,
     totalTransferAmount = budget.totalTransferAmount,
     movedToPocketAmount = budget.movedToPocketAmount,
@@ -604,6 +611,26 @@ class MainViewModel(
                 AddCategoryResult.PARENT_NOT_FOUND -> "대분류를 찾을 수 없어요. 다시 시도해 주세요."
                 AddCategoryResult.BLANK_NAME -> "분류 이름을 입력해 주세요."
             }
+        }
+    }
+
+    /** 고정비 항목 저장 ([itemId]가 null이면 새 항목) */
+    fun saveFixedCostItem(itemId: Long?, name: String, emoji: String, paymentNames: List<String>) {
+        viewModelScope.launch {
+            _snackbarMessage.value = when (categories.saveFixedCostItem(itemId, name, emoji, paymentNames)) {
+                SaveFixedCostItemResult.SAVED ->
+                    if (itemId == null) "고정비에 '${name.trim()}'을(를) 추가했어요." else "고정비 '${name.trim()}'을(를) 고쳤어요."
+                SaveFixedCostItemResult.DUPLICATE_NAME -> "고정비에 이미 '${name.trim()}'이(가) 있어요."
+                SaveFixedCostItemResult.BLANK_NAME -> "항목 이름을 입력해 주세요."
+                SaveFixedCostItemResult.NOT_FOUND -> "항목을 찾을 수 없어요. 다시 시도해 주세요."
+            }
+        }
+    }
+
+    fun deleteFixedCostItem(itemId: Long) {
+        viewModelScope.launch {
+            categories.deleteFixedCostItem(itemId)
+            _snackbarMessage.value = "고정비 항목을 삭제했어요."
         }
     }
 

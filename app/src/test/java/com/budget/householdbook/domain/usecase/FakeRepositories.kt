@@ -273,6 +273,10 @@ class FakeAutomationRuleRepository(
         ignoredState.value = ignoredState.value.filter { it.id != id }
     }
     override suspend fun getAllMerchantRules() = merchantRuleState.value
+    override fun observeMerchantRules() = merchantRuleState
+    override suspend fun deleteMerchantRule(id: Long) {
+        merchantRuleState.value = merchantRuleState.value.filter { it.id != id }
+    }
     private var nextRuleId = (merchantRuleState.value.maxOfOrNull { it.id } ?: 0L) + 1
     // Room의 REPLACE처럼 같은 키워드는 지우고 새 ID로 다시 넣음 (최근 학습일수록 ID가 큼)
     override suspend fun upsertMerchantRule(rule: MerchantCategoryRuleEntity) {

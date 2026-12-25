@@ -1,5 +1,6 @@
 package com.budget.householdbook.ui.dashboard
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,14 +22,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,13 +50,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.budget.householdbook.core.common.BillingCycleCalculator
 import com.budget.householdbook.core.common.CurrencyAndDateFormatter
 import com.budget.householdbook.core.designsystem.BillingStartDayField
 import com.budget.householdbook.core.designsystem.IosHairlineDivider
 import com.budget.householdbook.core.designsystem.IosInsetGroupedCard
 import com.budget.householdbook.core.designsystem.IosPillChip
 import com.budget.householdbook.core.designsystem.IosSectionHeader
+import com.budget.householdbook.core.designsystem.IosSegmentedControl
 import com.budget.householdbook.core.designsystem.IosTintedButton
 import com.budget.householdbook.domain.model.MealType
 import com.budget.householdbook.domain.model.SpaceType
@@ -76,10 +75,27 @@ fun DashboardScreen(
     onChangeMonthOffset: (Int) -> Unit,
     onRecordQuickMeal: (MealType) -> Unit,
     onRecordCustomMeal: (amount: Long, label: String) -> Unit,
-    onUpdateBudgetAndDay: (Long, Int) -> Unit
+    onUpdateBudgetAndDay: (Long, Int) -> Unit,
+    onSaveFixedCostItem: (itemId: Long?, name: String, emoji: String, paymentNames: List<String>) -> Unit,
+    onDeleteFixedCostItem: (itemId: Long) -> Unit
 ) {
     var showBudgetEditDialog by remember { mutableStateOf(false) }
     var showCustomMealDialog by remember { mutableStateOf(false) }
+    val isShared = uiState.currentSpace.type == SpaceType.SHARED
+    var sharedTab by rememberSaveable { mutableStateOf(SharedHomeTab.LIVING) }
+    var showFixedCostItems by rememberSaveable { mutableStateOf(false) }
+
+    if (isShared && showFixedCostItems) {
+        BackHandler { showFixedCostItems = false }
+        FixedCostItemsScreen(
+            items = uiState.fixedCost.items,
+            onBack = { showFixedCostItems = false },
+            onSaveItem = onSaveFixedCostItem,
+            onDeleteItem = onDeleteFixedCostItem
+        )
+        return
+    }
+    val showFixedCost = isShared && sharedTab == SharedHomeTab.FIXED
 
     LazyColumn(
         modifier = Modifier
@@ -141,8 +157,40 @@ fun DashboardScreen(
             }
         }
 
+        // 2-0. 공통 생활비: 생활비 + 고정비 합계, 아래에서 볼 쪽 고르기
+        if (isShared) {
+            item {
+                SharedTotalCard(
+                    period = uiState.billingPeriod,
+                    monthOffset = uiState.monthOffset,
+                    billingStartDay = uiState.currentSpace.billingStartDay,
+                    livingAmount = uiState.totalSpentAmount,
+                    fixedAmount = uiState.fixedCostAmount,
+                    onChangeMonthOffset = onChangeMonthOffset
+                )
+            }
+            item {
+                IosSegmentedControl(
+                    items = SharedHomeTab.entries,
+                    selectedItem = sharedTab,
+                    onItemSelected = { sharedTab = it },
+                    labelProvider = { it.label }
+                )
+            }
+        }
+        if (showFixedCost) {
+            item {
+                FixedCostContent(
+                    fixedCost = uiState.fixedCost,
+                    monthOffset = uiState.monthOffset,
+                    onEditItems = { showFixedCostItems = true },
+                    onChangeMonthOffset = onChangeMonthOffset
+                )
+            }
+        }
+
         // 2. 목표 예산 카드
-        item {
+        if (!showFixedCost) item {
             val isOverBudget = uiState.remainingBudgetAmount < 0L
             val progress = uiState.budgetUsageRatio.coerceIn(0f, 1f)
             val progressColor = when {
@@ -159,55 +207,13 @@ fun DashboardScreen(
                 )
 
                 IosInsetGroupedCard(contentPadding = PaddingValues(18.dp)) {
-                    // 상단 정산 주기 이동 바
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { onChangeMonthOffset(-1) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ChevronLeft,
-                                contentDescription = "이전 주기",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = uiState.billingPeriod.periodLabel,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "정산 기준일 매월 ${BillingCycleCalculator.startDayLabel(uiState.currentSpace.billingStartDay)} · ${uiState.billingPeriod.remainingDays}일 남음",
-                                fontSize = 12.sp,
-                                color = IosSystemGray,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = { onChangeMonthOffset(1) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = "다음 주기",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                    // 정산 주기 이동 바 (공통 생활비는 위쪽 합계 카드에 있음)
+                    if (!isShared) {
+                        PeriodStepper(uiState.billingPeriod, uiState.currentSpace.billingStartDay, onChangeMonthOffset)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        IosHairlineDivider()
+                        Spacer(modifier = Modifier.height(14.dp))
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    IosHairlineDivider()
-                    Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
                         text = if (isOverBudget) "예산 초과 금액" else "남은 예산",
@@ -379,7 +385,7 @@ fun DashboardScreen(
         }
 
         // 3. 집밥 절약 빠른 카운트 카드
-        item {
+        if (!showFixedCost) item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IosSectionHeader(
                     title = "집밥 절약 기록",
@@ -443,7 +449,7 @@ fun DashboardScreen(
         }
 
         // 4. 방안 3 적용: Apple Inset Grouped Table 스타일 카테고리 & 들여쓰기(Sub-Row) 세부 카테고리 지출 요약
-        item {
+        if (!showFixedCost) item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IosSectionHeader(title = "카테고리 및 세부 카테고리별 지출")
 

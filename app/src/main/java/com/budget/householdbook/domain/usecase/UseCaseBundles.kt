@@ -41,11 +41,13 @@ data class CsvScheduleUseCases(
     val chooseFolder: ChooseCsvFolderUseCase
 )
 
-/** 카테고리 CRUD */
+/** 카테고리 CRUD, 고정비 항목 */
 data class CategoryUseCases(
     val add: AddCategoryUseCase,
     val update: UpdateCategoryUseCase,
-    val delete: DeleteCategoryUseCase
+    val delete: DeleteCategoryUseCase,
+    val saveFixedCostItem: SaveFixedCostItemUseCase,
+    val deleteFixedCostItem: DeleteFixedCostItemUseCase
 )
 
 /** 집밥 절약 카운터 */

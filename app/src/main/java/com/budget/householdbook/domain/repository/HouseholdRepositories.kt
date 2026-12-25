@@ -131,7 +131,9 @@ interface AutomationRuleRepository {
     suspend fun insertIgnoredKeyword(entity: IgnoredKeywordEntity)
     suspend fun deleteIgnoredKeyword(id: Long)
     suspend fun getAllMerchantRules(): List<MerchantCategoryRuleEntity>
+    fun observeMerchantRules(): Flow<List<MerchantCategoryRuleEntity>>
     suspend fun upsertMerchantRule(rule: MerchantCategoryRuleEntity)
+    suspend fun deleteMerchantRule(id: Long)
 }
 
 /** 사용자 설정 (DataStore) */

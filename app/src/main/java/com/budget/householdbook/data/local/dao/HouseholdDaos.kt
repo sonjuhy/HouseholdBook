@@ -285,6 +285,12 @@ interface RuleDao {
     @Query("SELECT * FROM merchant_category_rules")
     suspend fun getAllMerchantRules(): List<MerchantCategoryRuleEntity>
 
+    @Query("SELECT * FROM merchant_category_rules")
+    fun observeMerchantRules(): Flow<List<MerchantCategoryRuleEntity>>
+
+    @Query("DELETE FROM merchant_category_rules WHERE id = :id")
+    suspend fun deleteMerchantRule(id: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMerchantRule(rule: MerchantCategoryRuleEntity)
 }

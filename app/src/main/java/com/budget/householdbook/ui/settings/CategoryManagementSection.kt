@@ -41,6 +41,7 @@ import com.budget.householdbook.data.local.entity.CategoryEntity
 import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.domain.model.CategoryGroup
 import com.budget.householdbook.domain.model.SpaceType
+import com.budget.householdbook.domain.model.isFixedCostRoot
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.ui.shortLabel
 import com.budget.householdbook.ui.theme.ExpenseCoral
@@ -79,7 +80,8 @@ fun CategoryManagementSection(
 ) {
     var selectedSpaceId by rememberSaveable { mutableStateOf(initialSpaceId) }
     val selectedSpace = spaces.firstOrNull { it.id == selectedSpaceId } ?: spaces.firstOrNull() ?: return
-    val groups = categoryGroupsBySpace[selectedSpace.id].orEmpty()
+    // 고정비 항목은 홈 > 생활비 > 고정비에서 따로 정함
+    val groups = categoryGroupsBySpace[selectedSpace.id].orEmpty().filterNot { it.parent.isFixedCostRoot() }
 
     var addingParent by remember { mutableStateOf(false) }
     var addingSubForParent by remember { mutableStateOf<CategoryEntity?>(null) }
@@ -105,7 +107,8 @@ fun CategoryManagementSection(
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 Text(
-                    text = categorySpaceCaption(selectedSpace, spaces),
+                    text = categorySpaceCaption(selectedSpace, spaces) +
+                        if (selectedSpace.type == SpaceType.SHARED) " 고정비 항목은 홈 > 생활비 > 고정비에서 정해요." else "",
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     color = IosSystemGray

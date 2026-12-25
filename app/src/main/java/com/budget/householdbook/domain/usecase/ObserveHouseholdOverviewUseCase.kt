@@ -8,7 +8,9 @@ import com.budget.householdbook.data.local.entity.MealSavingLogEntity
 import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.FALLBACK_SHARED_SPACE
+import com.budget.householdbook.domain.model.FixedCost
 import com.budget.householdbook.domain.model.HouseholdOverview
+import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.domain.model.groupedForSpace
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
@@ -24,6 +26,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * 현재 선택된 공간과 정산 주기(기준일 + 월 이동)에 맞춰 화면 전체 데이터를 구독합니다.
@@ -42,7 +45,8 @@ class ObserveHouseholdOverviewUseCase(
     private val pocketRepository: PocketRepository,
     private val kbRepository: KbQuickInquiryRepository,
     private val sharedSyncRepository: SharedSyncRepository,
-    private val calculateBudgetSummary: CalculateBudgetSummaryUseCase
+    private val calculateBudgetSummary: CalculateBudgetSummaryUseCase,
+    private val calculateFixedCost: CalculateFixedCostUseCase
 ) {
     private data class PeriodQueryContext(
         val settings: AppUserSettings,
@@ -56,7 +60,10 @@ class ObserveHouseholdOverviewUseCase(
         val ctx: PeriodQueryContext,
         val transactions: List<TransactionEntity>,
         val meals: List<MealSavingLogEntity>,
-        val pocketEntries: List<PocketEntryEntity>
+        val pocketEntries: List<PocketEntryEntity>,
+        /** 고정비 월별 합계를 볼 달들과 그 기간의 거래 (공통 생활비만) */
+        val fixedCostPeriods: List<BillingPeriod>,
+        val fixedCostTransactions: List<TransactionEntity>
     )
 
     /**
@@ -84,6 +91,11 @@ class ObserveHouseholdOverviewUseCase(
         }
 
         val periodDataFlow = periodContextFlow.flatMapLatest { ctx ->
+            val fixedCostPeriods = if (ctx.currentSpace.type != SpaceType.SHARED) emptyList() else {
+                (ctx.monthOffset - FixedCost.TREND_MONTHS + 1..ctx.monthOffset).map { offset ->
+                    BillingCycleCalculator.calculatePeriod(billingStartDay = ctx.currentSpace.billingStartDay, monthOffset = offset)
+                }
+            }
             combine(
                 transactionRepository.observeTransactionsInPeriod(
                     spaceId = ctx.currentSpace.id,
@@ -95,9 +107,16 @@ class ObserveHouseholdOverviewUseCase(
                     startMillis = ctx.period.startMillis,
                     endExclusiveMillis = ctx.period.endExclusiveMillis
                 ),
-                pocketRepository.observeEntries()
-            ) { txs, meals, pocket ->
-                PeriodData(ctx, txs, meals, pocket)
+                pocketRepository.observeEntries(),
+                if (fixedCostPeriods.isEmpty()) flowOf(emptyList()) else {
+                    transactionRepository.observeTransactionsInPeriod(
+                        spaceId = ctx.currentSpace.id,
+                        startMillis = fixedCostPeriods.first().startMillis,
+                        endExclusiveMillis = fixedCostPeriods.last().endExclusiveMillis
+                    )
+                }
+            ) { txs, meals, pocket, fixedCostTxs ->
+                PeriodData(ctx, txs, meals, pocket, fixedCostPeriods, fixedCostTxs)
             }
         }
 
@@ -105,11 +124,14 @@ class ObserveHouseholdOverviewUseCase(
             periodDataFlow,
             categoryRepository.observeAllActiveCategories(),
             pendingQueueRepository.observePendingQueue(),
-            ruleRepository.observeIgnoredKeywords(),
+            combine(ruleRepository.observeIgnoredKeywords(), ruleRepository.observeMerchantRules()) { ignored, merchants ->
+                ignored to merchants
+            },
             combine(kbRepository.credentialsFlow, sharedSyncRepository.syncStatusMessage) { creds, syncMsg ->
                 creds to syncMsg
             }
-        ) { (ctx, txs, meals, pocket), allCategories, pendingQueue, ignoredKeywords, (kbCreds, syncMsg) ->
+        ) { data, allCategories, pendingQueue, (ignoredKeywords, merchantRules), (kbCreds, syncMsg) ->
+            val (ctx, txs, meals, pocket) = data
             val groupsBySpace = ctx.spaces.associate { space -> space.id to allCategories.groupedForSpace(space.id) }
 
             HouseholdOverview(
@@ -134,6 +156,13 @@ class ObserveHouseholdOverviewUseCase(
                     transactions = txs,
                     allCategories = allCategories,
                     movedToPocket = pocket.movedToPocketFrom(ctx.currentSpace, ctx.period)
+                ),
+                fixedCost = calculateFixedCost(
+                    periods = data.fixedCostPeriods,
+                    lastMonthOffset = ctx.monthOffset,
+                    transactions = data.fixedCostTransactions,
+                    categories = allCategories,
+                    merchantRules = merchantRules
                 ),
                 pocketEntries = pocket,
                 totalMealCount = meals.sumOf { it.count },

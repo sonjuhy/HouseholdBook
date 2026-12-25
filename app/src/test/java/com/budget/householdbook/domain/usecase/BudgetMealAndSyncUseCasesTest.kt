@@ -361,7 +361,8 @@ class BudgetMealAndSyncUseCasesTest {
             pocketRepository = FakePocketRepository(),
             kbRepository = FakeKbQuickInquiryRepository(),
             sharedSyncRepository = FakeSharedSyncRepository(),
-            calculateBudgetSummary = CalculateBudgetSummaryUseCase()
+            calculateBudgetSummary = CalculateBudgetSummaryUseCase(),
+            calculateFixedCost = CalculateFixedCostUseCase()
         )
         val monthOffset = MutableStateFlow(0)
 

@@ -13,6 +13,8 @@ import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.repository.AlertStateRepository
 import com.budget.householdbook.domain.repository.AppNotifier
+import com.budget.householdbook.domain.model.fixedCostCategoryIds
+import com.budget.householdbook.domain.model.isFixedCostSpend
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
@@ -90,7 +92,8 @@ class CheckBudgetAlertUseCase(
     private val transactionRepository: TransactionRepository,
     private val pocketRepository: PocketRepository,
     private val alertStateRepository: AlertStateRepository,
-    private val notifier: AppNotifier
+    private val notifier: AppNotifier,
+    private val categoryRepository: CategoryRepository
 ) {
     suspend operator fun invoke(spaceId: String, today: LocalDate = LocalDate.now()) {
         val space = spaceRepository.getSpaceById(spaceId) ?: return
@@ -101,7 +104,9 @@ class CheckBudgetAlertUseCase(
             .observeTransactionsInPeriod(spaceId, period.startMillis, period.endExclusiveMillis)
             .first()
             .filter { !it.isCanceled && it.syncStatus != SyncStatus.PENDING_DELETE }
-        val spent = active.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        // 고정비는 예산에서 빼지 않음
+        val fixedCostIds = categoryRepository.getCategoriesBySpaceOnce(spaceId).fixedCostCategoryIds()
+        val spent = active.filter { it.type == TransactionType.EXPENSE && !it.isFixedCostSpend(fixedCostIds) }.sumOf { it.amount }
         val income = active.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
 
         // 수입이 있으면 쓸 수 있는 금액이 늘어나므로 그만큼 늦게 알림

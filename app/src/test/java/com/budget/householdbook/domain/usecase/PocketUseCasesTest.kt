@@ -105,7 +105,7 @@ class PocketUseCasesTest {
     @Test
     fun `비상금으로 옮기면 예산 알림도 줄어든 금액을 기준으로 온다`() = runTest {
         val notifier = FakeAppNotifier()
-        val check = CheckBudgetAlertUseCase(spaces, transactions, pocket, FakeAlertStateRepository(), notifier)
+        val check = CheckBudgetAlertUseCase(spaces, transactions, pocket, FakeAlertStateRepository(), notifier, FakeCategoryRepository())
         transactions.state.value = listOf(expense(1, 50_000))
         check(personal, today)
         assertTrue(notifier.budgets.isEmpty())

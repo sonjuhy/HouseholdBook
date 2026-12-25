@@ -65,7 +65,9 @@ fun HouseholdNavHost(
                 onRecordCustomMeal = { amount, label -> viewModel.recordCustomMealSaving(amount, label) },
                 onUpdateBudgetAndDay = { target, day ->
                     viewModel.updateSpaceBudgetAndStartDay(uiState.currentSpace.id, target, day)
-                }
+                },
+                onSaveFixedCostItem = { id, name, emoji, names -> viewModel.saveFixedCostItem(id, name, emoji, names) },
+                onDeleteFixedCostItem = { viewModel.deleteFixedCostItem(it) }
             )
         }
 

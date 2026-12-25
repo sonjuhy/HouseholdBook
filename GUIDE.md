@@ -182,6 +182,14 @@ AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정
 4. **지난 기간과 비교**: 바로 앞의 같은 개수의 정산 주기. 이번 주기가 진행 중이면 지난 기간도 **같은 날짜까지만** 비교합니다 (12.1 ~ 12.22 ↔ 11.1 ~ 11.22).
 5. 취소된 거래, `TRANSFER`, 비상금은 넣지 않습니다. 숨긴 분류도 이름을 보여주고, 분류를 찾을 수 없으면 `미분류`로 모읍니다 (`CalculateLedgerAnalysisUseCase`).
 
+### 2.5-3. 고정비 (홈 > 생활비 > 고정비)
+1. **정해둔 항목에 쓴 돈의 합계**: 월세·관리비·통신비 같은 항목마다 이번 주기에 쓴 금액을 더해 보여줍니다. 목표나 남은 금액은 없고, **생활비의 남은 예산·예산 알림에서는 뺍니다** (`BudgetSummary.fixedCostAmount`).
+2. **저장 방식**: 공용 분류의 `고정비` 대분류 하나(`FixedCost.ROOT_REMOTE_ID`)와 그 아래 세부 분류가 항목입니다. 새 테이블·서버 규칙 없이 공용 분류 동기화로 두 사람이 함께 봅니다. 대분류는 첫 항목을 추가할 때 생기고, 설정 > 분류 관리에는 보이지 않습니다. 고정비인지는 항상 `isFixedCostRoot()` / `fixedCostCategoryIds()`로 확인합니다.
+3. **화면**: 공통 생활비 홈은 위에서부터 합계 카드(생활비 + 고정비, 월 이동), `생활비 | 고정비`, 고른 쪽의 내용. 개인 용돈 홈은 그대로입니다.
+4. **대기내역**: 항목이 하나라도 있으면 공용 지출에 `종류: 생활비 | 고정비`가 나옵니다. 직접 입력·수정·분할에서는 분류에서 `고정비`를 고릅니다.
+5. **결제 이름**: 항목마다 적어 두면 가맹점 학습 규칙(`merchant_category_rules`)으로 저장해 그 결제를 고정비로 미리 고릅니다. 이 휴대폰에만 저장되고, 고정비로 한 번 저장한 가게 이름도 자동으로 들어갑니다.
+6. 항목을 지워도 이미 쓴 금액은 `그 외`로 합계에 남습니다. 분석과 CSV에서는 `고정비` 대분류로 들어갑니다.
+
 ### 2.6. 부가 기능: 끼니 직접 해먹기(집밥) 카운터 (Home-Cooked Meal Saver)
 복잡한 식재료 차감 계산 없이 **직관적이고 가볍게(Rough & Simple)** 성취감을 주는 부가 기능으로 구현합니다.
 1. **끼니별 단일 단가 설정 (`MealUnitPriceConfig`)**:
@@ -236,6 +244,7 @@ com.budget.householdbook
 │       ├── CategoryUseCases.kt          # 카테고리 추가/수정/소프트 삭제
 │       ├── BudgetUseCases.kt            # 목표 예산·기준일 변경, 예산 요약 계산(CalculateBudgetSummaryUseCase)
 │       ├── PocketUseCases.kt            # 비상금 넣기·꺼내기, 개인 용돈에서 옮긴 금액 계산
+│       ├── FixedCostUseCases.kt         # 고정비 항목별·월별 합계, 항목 추가·수정·삭제
 │       ├── AnalysisUseCases.kt          # 분류별·달마다 금액, 지난 기간과 비교
 │       ├── MealUseCases.kt              # 집밥 +1, 삭제, 단가 변경, 위젯 요약
 │       ├── SharedSyncUseCases.kt        # [Pro] 동기화, 로그인·초대·로그아웃, 공유 멤버, 플랜 변경
@@ -247,7 +256,7 @@ com.budget.householdbook
     ├── MainViewModel.kt                 # 앱 전역 단일 ViewModel (HouseholdUiState) — UseCase 호출과 스낵바 문구만 담당
     ├── theme/                           # Color, Theme, Type (iOS 컬러 토큰, 한국어 줄바꿈)
     ├── onboarding/                      # 처음 실행 튜토리얼 (설정 > 앱 사용법 다시 보기로 다시 열기)
-    ├── dashboard/                       # 공간 스위처, 목표 예산 프로그레스, 대기내역 배지, 집밥 요약
+    ├── dashboard/                       # 공간 스위처, 목표 예산 프로그레스, 대기내역 배지, 집밥 요약, 고정비(FixedCostSection)
     ├── queue/                           # 대기내역 검수 (수정, 분류, 분할 등록, 취소 반영, 일괄 승인)
     ├── pocket/                          # 비상금 잔액, 넣기·꺼내기, 전체 기록 (홈 상단 세 번째 칸)
     ├── ledger/                          # 기간별(기준일 적용) 지출/수입 내역 및 직접 입력, 분석(LedgerAnalysisScreen · AnalysisCharts)
@@ -427,5 +436,6 @@ com.budget.householdbook
 | Phase 4: 자동 수집 엔진 | ✅ 완료 | 알림·SMS·KB 빠른조회(Beta)·예시 알림·KB 주기 자동 조회(`QuickInquiryWorker`, 3/6/12/24시간) |
 | Phase 5: 집밥 카운터 & Pro 동기화 | ✅ 완료 | 홈 화면 위젯(`MealSaverWidgetProvider`), 오프라인 업로드(`SyncWorker`) + Firestore 실시간 리스너 |
 | 비상금 · 지출/수입 분석 | ✅ 완료 | 비상금은 이 휴대폰에만 저장, 분석은 장부 탭 안 |
+| 고정비 | ✅ 완료 | 공통 생활비에서 항목별로 쓴 금액만 합산, 예산에서는 제외 |
 | 아키텍처 정리 | ✅ 완료 | `domain/repository` 인터페이스 + `domain/usecase` 분리(`HouseholdRepository` 제거), Koin 모듈 4개 분리, Type-Safe Navigation Compose 적용 |
 

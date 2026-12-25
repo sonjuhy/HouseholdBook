@@ -128,7 +128,8 @@ internal fun MonthlyBars(
     months: List<MonthAmount>,
     amounts: List<Long>,
     onMonthClick: (monthOffset: Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    barColor: Color = sliceColor(0)
 ) {
     val max = (amounts.maxOrNull() ?: 0L).coerceAtLeast(1L)
     val scrollable = months.size > MAX_FIXED_BARS
@@ -177,8 +178,8 @@ internal fun MonthlyBars(
                         .background(
                             when {
                                 amount <= 0L -> MaterialTheme.colorScheme.outlineVariant
-                                month.isInProgress -> sliceColor(0).copy(alpha = 0.45f)
-                                else -> sliceColor(0)
+                                month.isInProgress -> barColor.copy(alpha = 0.45f)
+                                else -> barColor
                             }
                         )
                 )

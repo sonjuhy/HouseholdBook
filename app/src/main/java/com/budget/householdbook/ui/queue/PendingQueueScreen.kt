@@ -78,6 +78,7 @@ import com.budget.householdbook.domain.model.QueueKind
 import com.budget.householdbook.domain.model.SecondPocket
 import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.TransactionType
+import com.budget.householdbook.domain.model.fixedCostCategoryIds
 import com.budget.householdbook.ui.HouseholdUiState
 import com.budget.householdbook.ui.shortLabel
 import com.budget.householdbook.ui.theme.ExpenseCoral
@@ -449,15 +450,15 @@ fun PendingQueueScreen(
                     if (selectedSpaceId == SecondPocket.DESTINATION_ID) {
                         PocketDestinationNote(selectedType)
                     } else {
-                        IosCategorySelectorField(
+                        CategoryFields(
                             spaceCategories = spaceCats,
+                            type = selectedType,
                             selectedCategoryId = selectedCatId,
                             selectedSubCategoryId = selectedSubId,
                             onCategorySelected = { catId, subId ->
                                 selectedCatId = catId
                                 selectedSubId = subId
-                            },
-                            label = "분류"
+                            }
                         )
                     }
                 }
@@ -940,14 +941,14 @@ private fun PendingQueueItemCard(
                 if (isPocket) {
                     PocketDestinationNote(selectedType)
                 } else {
-                    IosCategorySelectorField(
+                    CategoryFields(
                         spaceCategories = spaceCats,
+                        type = selectedType,
                         selectedCategoryId = selectedCatId ?: 1L,
                         selectedSubCategoryId = selectedSubId,
                         onCategorySelected = { catId, subId ->
                             onUpdateClassification(selectedSpaceId, selectedType, catId, subId)
-                        },
-                        label = "분류"
+                        }
                     )
                 }
             }
@@ -1162,4 +1163,75 @@ private fun PocketDestinationNote(type: TransactionType) {
         fontSize = 12.sp,
         color = IosSystemGray
     )
+}
+
+/**
+ * 분류 고르기. 고정비 항목을 정해둔 공통 생활비의 지출이면 먼저 `생활비 | 고정비`를 고름
+ * - 고정비로 저장하면 생활비 예산에서 빠지지 않고 고정비 합계에만 더해짐
+ */
+@Composable
+private fun CategoryFields(
+    spaceCategories: List<CategoryEntity>,
+    type: TransactionType,
+    selectedCategoryId: Long,
+    selectedSubCategoryId: Long?,
+    onCategorySelected: (categoryId: Long, subCategoryId: Long?) -> Unit
+) {
+    val fixedIds = spaceCategories.fixedCostCategoryIds()
+    val (fixedCategories, livingCategories) = spaceCategories.partition { it.id in fixedIds }
+    val hasFixedItems = type == TransactionType.EXPENSE && fixedCategories.any { it.parentId != null }
+    val isFixed = hasFixedItems && selectedCategoryId in fixedIds
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (hasFixedItems) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "종류",
+                    fontSize = 13.sp,
+                    color = IosSystemGray,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .widthIn(min = 66.dp)
+                        .padding(end = 12.dp)
+                )
+                IosSegmentedControl(
+                    items = listOf(false, true),
+                    selectedItem = isFixed,
+                    onItemSelected = { fixed ->
+                        if (fixed != isFixed) {
+                            val item = fixedCategories.first { it.parentId != null }
+                            val (catId, subId) = if (fixed) item.parentId to item.id else {
+                                CategoryDefaults.pick(livingCategories, type, null, null)
+                            }
+                            if (catId != null) onCategorySelected(catId, subId)
+                        }
+                    },
+                    labelProvider = { if (it) "고정비" else "생활비" },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        IosCategorySelectorField(
+            spaceCategories = when {
+                !hasFixedItems -> spaceCategories
+                isFixed -> fixedCategories
+                else -> livingCategories
+            },
+            selectedCategoryId = selectedCategoryId,
+            selectedSubCategoryId = selectedSubCategoryId,
+            onCategorySelected = onCategorySelected,
+            label = if (isFixed) "항목" else "분류"
+        )
+        if (isFixed) {
+            Text(
+                text = "고정비 합계에만 더해지고, 생활비 예산에서는 빠지지 않아요.",
+                fontSize = 12.sp,
+                color = IosSystemGray
+            )
+        }
+    }
 }

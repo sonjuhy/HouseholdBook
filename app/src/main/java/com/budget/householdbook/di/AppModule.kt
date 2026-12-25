@@ -33,7 +33,11 @@ import com.budget.householdbook.domain.repository.SharedSyncRepository
 import com.budget.householdbook.domain.repository.LocalDataResetter
 import com.budget.householdbook.data.local.AndroidLocalDataResetter
 import com.budget.householdbook.data.local.AndroidExportFileWriter
+import com.budget.householdbook.data.local.AndroidExportFolderWriter
+import com.budget.householdbook.core.datastore.CsvScheduleDataStore
 import com.budget.householdbook.domain.repository.ExportFileWriter
+import com.budget.householdbook.domain.repository.ExportFolderWriter
+import com.budget.householdbook.domain.repository.CsvScheduleRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
 import com.budget.householdbook.domain.repository.TransactionRunner
 import com.budget.householdbook.domain.usecase.AccountUseCases
@@ -112,6 +116,11 @@ import com.budget.householdbook.domain.usecase.SyncPendingSharedChangesUseCase
 import com.budget.householdbook.domain.usecase.SyncSharedChangesUseCase
 import com.budget.householdbook.domain.usecase.TransactionUseCases
 import com.budget.householdbook.domain.usecase.ExportTransactionsCsvUseCase
+import com.budget.householdbook.domain.usecase.ChooseCsvFolderUseCase
+import com.budget.householdbook.domain.usecase.CsvScheduleUseCases
+import com.budget.householdbook.domain.usecase.ObserveCsvScheduleUseCase
+import com.budget.householdbook.domain.usecase.RunCsvScheduleUseCase
+import com.budget.householdbook.domain.usecase.SaveCsvScheduleUseCase
 import com.budget.householdbook.domain.usecase.UpdateCategoryUseCase
 import com.budget.householdbook.domain.usecase.UpdateKbAutoInquiryUseCase
 import com.budget.householdbook.domain.usecase.UpdateMealPriceConfigUseCase
@@ -171,6 +180,8 @@ val repositoryModule = module {
     singleOf(::FirebaseSharedSyncRepository) { bind<SharedSyncRepository>() }
     single<LocalDataResetter> { AndroidLocalDataResetter(androidContext()) }
     single<ExportFileWriter> { AndroidExportFileWriter(androidContext()) }
+    single<ExportFolderWriter> { AndroidExportFolderWriter(androidContext()) }
+    single<CsvScheduleRepository> { CsvScheduleDataStore(androidContext()) }
     // 은행별 빠른조회 연동 목록 (은행을 추가하면 여기에 등록)
     single<KbQuickInquiryRepository> {
         KbQuickInquiryRepositoryImpl(
@@ -222,6 +233,10 @@ val useCaseModule = module {
     factoryOf(::DeleteTransactionUseCase)
     factoryOf(::UpdateTransactionUseCase)
     factoryOf(::ExportTransactionsCsvUseCase)
+    factoryOf(::ObserveCsvScheduleUseCase)
+    factoryOf(::SaveCsvScheduleUseCase)
+    factoryOf(::ChooseCsvFolderUseCase)
+    factoryOf(::RunCsvScheduleUseCase)
     factoryOf(::AddCategoryUseCase)
     factoryOf(::UpdateCategoryUseCase)
     factoryOf(::DeleteCategoryUseCase)
@@ -275,6 +290,7 @@ val useCaseModule = module {
     factoryOf(::IngestionUseCases)
     factoryOf(::PendingQueueUseCases)
     factoryOf(::TransactionUseCases)
+    factoryOf(::CsvScheduleUseCases)
     factoryOf(::CategoryUseCases)
     factoryOf(::MealUseCases)
     factoryOf(::PocketUseCases)

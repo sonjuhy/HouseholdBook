@@ -32,6 +32,9 @@ import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.LocalDataResetter
 import com.budget.householdbook.domain.repository.AppNotifier
+import com.budget.householdbook.domain.repository.BackgroundTaskScheduler
+import com.budget.householdbook.domain.repository.CsvScheduleRepository
+import com.budget.householdbook.domain.model.CsvSchedule
 import com.budget.householdbook.domain.repository.AlertStateRepository
 import com.budget.householdbook.domain.model.PendingPaymentAlert
 import com.budget.householdbook.domain.model.BudgetAlert
@@ -389,6 +392,27 @@ class FakeAppNotifier : AppNotifier {
         return canDeliver
     }
     override fun cancelCollectionStopped(reason: CollectionStopReason) { canceledStops += reason }
+    var csvFailures = 0
+    override fun notifyCsvExportFailed() { csvFailures++ }
+    override fun cancelCsvExportFailed() = Unit
+}
+
+class FakeCsvScheduleRepository(schedule: CsvSchedule = CsvSchedule()) : CsvScheduleRepository {
+    override val scheduleFlow = MutableStateFlow(schedule)
+    override suspend fun update(transform: (CsvSchedule) -> CsvSchedule): CsvSchedule {
+        scheduleFlow.value = transform(scheduleFlow.value)
+        return scheduleFlow.value
+    }
+}
+
+class FakeBackgroundTaskScheduler : BackgroundTaskScheduler {
+    /** 마지막으로 예약한 CSV 저장 시각 (null이면 취소) */
+    var csvRunAt: Long? = null
+    override fun applyCsvSchedule(runAtMillis: Long?) { csvRunAt = runAtMillis }
+    override fun ensureCsvSchedule(runAtMillis: Long) { if (csvRunAt == null) csvRunAt = runAtMillis }
+    override fun ensurePeriodicSync() = Unit
+    override fun applyKbAutoInquiry(enabled: Boolean, intervalHours: Int) = Unit
+    override fun ensurePeriodicStatusCheck() = Unit
 }
 
 class FakeAlertStateRepository : AlertStateRepository {

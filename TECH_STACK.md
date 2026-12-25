@@ -99,6 +99,7 @@
    - `BackgroundWorkScheduler`(Koin single)가 모든 예약을 담당합니다.
    - `SyncWorker`: `syncIfEligible()`이 오프라인 등 일시적 오류로 실패하면 `NetworkType.CONNECTED` 조건의 1회 작업(`household_shared_sync_once`, KEEP, 지수 백오프 30초)을 예약해 인터넷 연결 즉시 `PENDING_UPLOAD / PENDING_DELETE`를 반영합니다. 놓친 변경 보정을 위해 6시간 주기 작업(`household_shared_sync_periodic`)도 앱 시작 시 등록합니다. 혼자 쓰기·로그인 안 됨 등 재시도로 해결되지 않는 경우는 바로 종료하고, 최대 8회까지만 재시도합니다.
    - `QuickInquiryWorker`: 설정의 **KB 계좌 내역 자동 불러오기 [Beta]**를 켜면 3/6/12/24시간 주기(`household_kb_quick_inquiry`, UPDATE)로 빠른조회를 실행해 신규 내역을 대기 큐에 적재합니다. 계좌 정보가 없으면 켤 수 없고, 실패 시 3회까지 재시도합니다.
+   - `CsvExportWorker`: CSV 예약 저장. 다음 저장 시각까지 기다리는 1회 작업(`household_csv_export`)이 실행된 뒤 스스로 다음 작업을 이어 붙입니다(APPEND_OR_REPLACE). 설정을 바꾸면 REPLACE, 앱 시작 때는 KEEP으로 빠진 예약만 채웁니다. 정확한 알람 권한을 쓰지 않아 절전 중에는 늦게 실행될 수 있습니다.
    - Worker는 `KoinComponent`로 UseCase를 주입받습니다 (기본 WorkerFactory 사용): `SyncWorker` → `SyncPendingSharedChangesUseCase`, `QuickInquiryWorker` → `IsKbAutoInquiryReadyUseCase` + `RunKbQuickInquiryUseCase`. 알림 리스너·SMS 리시버는 `IngestRawNotificationUseCase`, 위젯은 `RecordHomeCookedMealUseCase`·`GetMealWidgetSummaryUseCase`를 사용합니다.
 3. **Firebase 연동 및 빌드 독립성**:
    - `app/google-services.json`이 있을 때만 `com.google.gms.google-services` 플러그인을 적용합니다 (`app/build.gradle.kts`).

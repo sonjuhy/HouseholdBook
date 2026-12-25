@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
  * - SyncWorker: 오프라인에서 쌓인 공통 생활비 변경(PENDING_UPLOAD / PENDING_DELETE)을 인터넷 연결 시 업로드
  * - QuickInquiryWorker: [Beta] KB 빠른조회 주기적 자동 갱신
  * - StatusCheckWorker: 결제 알림 읽기 권한이 꺼져 자동 기록이 멈췄는지 확인
+ * - CsvExportWorker: 고른 날짜·시각에 거래 내역을 CSV로 저장
  */
 class BackgroundWorkScheduler(private val context: Context) : BackgroundTaskScheduler {
 
@@ -74,7 +75,30 @@ class BackgroundWorkScheduler(private val context: Context) : BackgroundTaskSche
         workManager.enqueueUniquePeriodicWork(KB_QUICK_INQUIRY, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
+    override fun applyCsvSchedule(runAtMillis: Long?) {
+        if (runAtMillis == null) {
+            workManager.cancelUniqueWork(CSV_EXPORT)
+        } else {
+            enqueueCsvExport(runAtMillis, ExistingWorkPolicy.REPLACE)
+        }
+    }
+
+    override fun ensureCsvSchedule(runAtMillis: Long) = enqueueCsvExport(runAtMillis, ExistingWorkPolicy.KEEP)
+
+    /** 실행 중인 [CsvExportWorker]가 다음 예약을 이어 붙임 (REPLACE는 실행 중인 자신을 취소하므로 쓰지 않음) */
+    fun continueCsvSchedule(runAtMillis: Long) = enqueueCsvExport(runAtMillis, ExistingWorkPolicy.APPEND_OR_REPLACE)
+
+    /** 정확한 알람 권한 없이 WorkManager로 예약하므로 절전 중이면 조금 늦게 실행될 수 있음 */
+    private fun enqueueCsvExport(runAtMillis: Long, policy: ExistingWorkPolicy) {
+        val delay = (runAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        val request = OneTimeWorkRequestBuilder<CsvExportWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .build()
+        workManager.enqueueUniqueWork(CSV_EXPORT, policy, request)
+    }
+
     companion object {
+        const val CSV_EXPORT = "household_csv_export"
         const val SYNC_ONE_TIME = "household_shared_sync_once"
         const val SYNC_PERIODIC = "household_shared_sync_periodic"
         const val KB_QUICK_INQUIRY = "household_kb_quick_inquiry"

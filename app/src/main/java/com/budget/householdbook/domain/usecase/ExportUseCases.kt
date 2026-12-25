@@ -118,20 +118,36 @@ class ExportTransactionsCsvUseCase(
         val to = maxOf(fromMonthOffset, toMonthOffset)
 
         val spaces = spaceIds.distinct().mapNotNull { spaceRepository.getSpaceById(it) }
-        val rows = spaces.flatMap { space ->
-            val start = BillingCycleCalculator.calculatePeriod(today, space.billingStartDay, from, zoneId).startMillis
-            val end = BillingCycleCalculator.calculatePeriod(today, space.billingStartDay, to, zoneId).endExclusiveMillis
-            transactionRepository.observeTransactionsInPeriod(space.id, start, end).first()
-        }.sortedWith(compareBy<TransactionEntity> { it.transactionDate }.thenBy { it.id })
-
-        val categories = spaces.flatMap { categoryRepository.getAllBySpaceIncludingArchived(it.id) }
-        val csv = TransactionCsv.build(
-            rows = rows,
-            spacesById = spaces.associateBy { it.id },
-            categoriesById = categories.associateBy { it.id },
-            zoneId = zoneId
-        )
+        val (csv, rowCount) = buildTransactionsCsv(spaces, transactionRepository, categoryRepository, zoneId) { space ->
+            BillingCycleCalculator.calculatePeriod(today, space.billingStartDay, from, zoneId).startMillis to
+                BillingCycleCalculator.calculatePeriod(today, space.billingStartDay, to, zoneId).endExclusiveMillis
+        }
         fileWriter.writeText(uri, csv)
-        return CsvExportResult(rowCount = rows.size)
+        return CsvExportResult(rowCount = rowCount)
     }
+}
+
+/**
+ * 장부마다 [rangeOf](시작 이상, 끝 미만 Epoch Millis) 기간의 거래를 오래된 순서의 CSV로 만듦 (직접 저장·예약 저장 공용)
+ * @return CSV 글과 내역 수
+ */
+internal suspend fun buildTransactionsCsv(
+    spaces: List<LedgerSpaceEntity>,
+    transactionRepository: TransactionRepository,
+    categoryRepository: CategoryRepository,
+    zoneId: ZoneId,
+    rangeOf: (LedgerSpaceEntity) -> Pair<Long, Long>
+): Pair<String, Int> {
+    val rows = spaces.flatMap { space ->
+        val (start, end) = rangeOf(space)
+        transactionRepository.observeTransactionsInPeriod(space.id, start, end).first()
+    }.sortedWith(compareBy<TransactionEntity> { it.transactionDate }.thenBy { it.id })
+    val categories = spaces.flatMap { categoryRepository.getAllBySpaceIncludingArchived(it.id) }
+    val csv = TransactionCsv.build(
+        rows = rows,
+        spacesById = spaces.associateBy { it.id },
+        categoriesById = categories.associateBy { it.id },
+        zoneId = zoneId
+    )
+    return csv to rows.size
 }

@@ -13,12 +13,14 @@ import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.repository.AppNotifier
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.BackgroundTaskScheduler
+import com.budget.householdbook.domain.repository.CsvScheduleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.KbQuickInquiryRepository
 import com.budget.householdbook.domain.repository.PendingQueueRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
 import kotlinx.coroutines.flow.first
+import java.time.ZonedDateTime
 
 /** 자동 취소 매칭: 취소 알림 기준 최근 30일 */
 internal const val CANCEL_MATCH_LOOKBACK_MILLIS = 30L * 24 * 3600 * 1000L
@@ -268,11 +270,12 @@ class IsKbAutoInquiryReadyUseCase(
 }
 
 /**
- * 앱 시작 시 백그라운드 작업(주기 동기화, KB 자동 조회) 예약 상태를 설정값과 맞춥니다.
+ * 앱 시작 시 백그라운드 작업(주기 동기화, KB 자동 조회, CSV 예약 저장) 예약 상태를 설정값과 맞춥니다.
  */
 class EnsureBackgroundWorkUseCase(
     private val settingsRepository: SettingsRepository,
     private val kbRepository: KbQuickInquiryRepository,
+    private val csvScheduleRepository: CsvScheduleRepository,
     private val scheduler: BackgroundTaskScheduler
 ) {
     suspend operator fun invoke() {
@@ -283,6 +286,8 @@ class EnsureBackgroundWorkUseCase(
             enabled = settings.kbAutoInquiryEnabled && kbRepository.credentialsFlow.value.isConfigured,
             intervalHours = settings.kbAutoInquiryIntervalHours
         )
+        csvScheduleRepository.scheduleFlow.first().nextRunAt(ZonedDateTime.now())
+            ?.let { scheduler.ensureCsvSchedule(it.toInstant().toEpochMilli()) }
     }
 }
 

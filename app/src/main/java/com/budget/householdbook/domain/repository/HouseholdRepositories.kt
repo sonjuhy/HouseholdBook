@@ -6,6 +6,7 @@ import com.budget.householdbook.domain.model.BudgetAlert
 import com.budget.householdbook.domain.model.BudgetAlertRecord
 import com.budget.householdbook.domain.model.CollectionAlertState
 import com.budget.householdbook.domain.model.CollectionStopReason
+import com.budget.householdbook.domain.model.CsvSchedule
 import com.budget.householdbook.core.datastore.AppUserSettings
 import com.budget.householdbook.data.ingestion.parser.ParsedNotificationDraft
 import com.budget.householdbook.data.local.entity.CategoryEntity
@@ -222,6 +223,22 @@ interface LocalDataResetter {
     fun wipeAllLocalData()
 }
 
+/** 사용자가 고른 폴더에 파일 저장 (CSV 예약 저장) */
+interface ExportFolderWriter {
+    /** 앱을 닫은 뒤에도 쓸 수 있게 접근 권한을 유지하고 폴더 이름을 돌려줌 */
+    suspend fun keepAccess(folderUri: String): String
+    suspend fun releaseAccess(folderUri: String)
+    /** 같은 이름의 파일이 있으면 새 내용으로 바꿈 */
+    suspend fun writeText(folderUri: String, fileName: String, text: String)
+}
+
+/** CSV 예약 저장 설정과 마지막 결과 */
+interface CsvScheduleRepository {
+    val scheduleFlow: Flow<CsvSchedule>
+    /** 지금 저장된 값을 [transform]으로 바꾸고 바뀐 값을 돌려줌 */
+    suspend fun update(transform: (CsvSchedule) -> CsvSchedule): CsvSchedule
+}
+
 /** 사용자가 고른 파일(문서 Uri 문자열)에 글을 저장 (CSV 내보내기) */
 interface ExportFileWriter {
     suspend fun writeText(uri: String, text: String)
@@ -236,6 +253,10 @@ interface KbQuickInquiryRepository {
 
 /** 백그라운드 작업 예약 (WorkManager) */
 interface BackgroundTaskScheduler {
+    /** CSV 예약 저장을 [runAtMillis]에 실행하도록 다시 예약 (null이면 예약 취소) */
+    fun applyCsvSchedule(runAtMillis: Long?)
+    /** 앱 시작 시: 예약된 작업이 사라졌으면 다시 예약, 이미 있으면 유지 */
+    fun ensureCsvSchedule(runAtMillis: Long)
     fun ensurePeriodicSync()
     fun applyKbAutoInquiry(enabled: Boolean, intervalHours: Int)
     /** 자동 수집이 멈췄는지 주기적으로 확인하는 작업 (앱 시작 시 1회 등록, 이미 있으면 유지) */
@@ -257,6 +278,9 @@ interface AppNotifier {
     /** @return 실제로 보냈으면 true */
     fun notifyCollectionStopped(reason: CollectionStopReason): Boolean
     fun cancelCollectionStopped(reason: CollectionStopReason)
+    /** CSV 예약 저장이 되지 않음 (폴더가 지워졌거나 접근할 수 없음) */
+    fun notifyCsvExportFailed()
+    fun cancelCsvExportFailed()
 }
 
 /** 알림을 언제 보냈는지 기록 (같은 알림을 반복해서 보내지 않기 위함) */

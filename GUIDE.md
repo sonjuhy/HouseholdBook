@@ -164,6 +164,10 @@ AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정
    - 장부마다 자기 `billingStartDay`로 기간을 계산합니다 (`전체`이고 기준일이 다르면 화면에 안내).
    - 열: `날짜, 시간, 장부, 유형, 대분류, 세부분류, 내용, 금액, 메모, 작성자, 취소`. 오래된 순서, 금액은 쉼표 없는 양수, 취소된 거래는 `취소` 열에 표시해 함께 넣고, 지우는 중(`PENDING_DELETE`)인 거래는 뺍니다. 숨긴 분류도 이름을 그대로 적습니다.
    - 엑셀에서 한글이 깨지지 않도록 UTF-8 BOM과 CRLF를 쓰고, `= + - @`로 시작하는 글자 칸은 앞에 `'`를 붙여 수식으로 실행되지 않게 합니다 (`TransactionCsv`, `ExportTransactionsCsvUseCase`).
+   - **예약 저장 (설정 > 내역 예약 저장)**: `매일 | 매주(요일) | 매월(1~30일·말일)`과 시각, 장부, 담을 기간(직전 기간 · 이번 달 처음부터 · 최근 3개월), 폴더를 정하면 `CsvExportWorker`가 저장합니다.
+     - 직전 기간은 매일이면 어제, 매주면 지난 7일, 매월이면 끝난 지난 정산 달입니다. 고른 날이 없는 달은 그 달의 마지막 날에 저장합니다.
+     - 날짜·기간 계산은 모두 `CsvSchedule`(순수 코드)에 있습니다. `handledUntil`로 어디까지 저장했는지 기억해, 휴대폰이 꺼져 놓친 예약은 원래 날짜의 파일로 나중에 저장합니다 (직전 기간은 최근 31개까지, 나머지는 마지막 하나).
+     - 폴더는 폴더 선택 창에서 고른 곳에만 쓰며(저장소 권한 없음), 같은 이름의 파일은 새 내용으로 바꿉니다. 저장하지 못하면 `자동 기록 상태` 알림을 한 번 보내고 다음 예약 때 다시 저장합니다.
 
 ### 2.5-1. 비상금 (Second Pocket)
 1. **월과 상관없는 하나의 주머니**: 잔액 = 전체 넣기 - 전체 꺼내기. 월 기준일이 바뀌어도 새로 시작하지 않으며, 목표 금액은 없습니다.
@@ -219,7 +223,7 @@ com.budget.householdbook
 │   │   └── parser/                      # FinancialParserEngine(파싱·이체 감지), CancelMatcher(취소 매칭)
 │   ├── sync/                            # [Pro] RemoteSyncManager(구글 로그인, 초대, Firestore <-> Room 실시간 동기화),
 │   │                                    #   FirebaseSharedSyncRepository(SharedSyncRepository 구현 어댑터)
-│   ├── work/                            # BackgroundWorkScheduler(BackgroundTaskScheduler 구현), SyncWorker(오프라인 업로드), QuickInquiryWorker(KB 자동 조회)
+│   ├── work/                            # BackgroundWorkScheduler(BackgroundTaskScheduler 구현), SyncWorker(오프라인 업로드), QuickInquiryWorker(KB 자동 조회), CsvExportWorker(CSV 예약 저장)
 │   └── repository/RoomRepositories.kt   # Room DAO 위임 구현체 (RoomTransactionRunner, RoomPendingQueueRepository 등) — 비즈니스 로직 없음
 ├── domain/
 │   ├── model/                           # Models.kt(Enum, SplitApprovalItem, MealWidgetSummary 등), OverviewModels.kt(BudgetSummary, HouseholdOverview 등)

@@ -132,6 +132,7 @@ fun HouseholdNavHost(
         composable<SettingsRoute> {
             val sharedMembersState by viewModel.sharedMembers.collectAsStateWithLifecycle()
             val accountDeletionState by viewModel.accountDeletion.collectAsStateWithLifecycle()
+            val csvSchedule by viewModel.csvSchedule.collectAsStateWithLifecycle()
             val context = LocalContext.current
             SettingsAndCategoryScreen(
                 uiState = uiState,
@@ -158,6 +159,10 @@ fun HouseholdNavHost(
                 onRemoveIgnoredKeyword = { viewModel.removeIgnoredKeyword(it) },
                 onInsertSampleData = { viewModel.insertSampleData() },
                 onExportCsv = { uri, spaceIds, from, to -> viewModel.exportTransactionsCsv(uri, spaceIds, from, to) },
+                csvSchedule = csvSchedule,
+                onUpdateCsvSchedule = { viewModel.updateCsvSchedule(it) },
+                onChooseCsvFolder = { viewModel.chooseCsvFolder(it) },
+                onNoFolderPicker = { viewModel.notifyNoFolderPicker() },
                 onReplayOnboarding = { viewModel.replayOnboarding() },
                 onUpdateEnabledInstitutions = { viewModel.updateEnabledInstitutions(it) },
                 onUpdateExcludedSources = { ids, autoFilter -> viewModel.updateExcludedSources(ids, autoFilter) },

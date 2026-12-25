@@ -44,6 +44,8 @@ import com.budget.householdbook.domain.usecase.PocketUseCases
 import com.budget.householdbook.domain.usecase.SampleDataResult
 import com.budget.householdbook.domain.usecase.SettingsUseCases
 import com.budget.householdbook.domain.usecase.TransactionUseCases
+import com.budget.householdbook.domain.usecase.CsvScheduleUseCases
+import com.budget.householdbook.domain.model.CsvSchedule
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -129,6 +131,7 @@ class MainViewModel(
     private val ingestion: IngestionUseCases,
     private val queue: PendingQueueUseCases,
     private val transactions: TransactionUseCases,
+    private val csvSchedules: CsvScheduleUseCases,
     private val categories: CategoryUseCases,
     private val meals: MealUseCases,
     private val pocket: PocketUseCases,
@@ -154,6 +157,13 @@ class MainViewModel(
 
     /** 장부 > 분석에서 고른 조건 (분석을 한 번도 열지 않았으면 null) */
     private val _analysisQuery = MutableStateFlow<AnalysisQuery?>(null)
+
+    val csvSchedule: StateFlow<CsvSchedule> = csvSchedules.observe()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = CsvSchedule()
+        )
 
     val ledgerAnalysis: StateFlow<LedgerAnalysis?> = observeLedgerAnalysis(_analysisQuery.filterNotNull())
         .stateIn(
@@ -554,6 +564,26 @@ class MainViewModel(
                 _snackbarMessage.value = "CSV 파일을 저장하지 못했어요. ${it.message.orEmpty()}".trim()
             }
         }
+    }
+
+    /** CSV 예약 저장 설정 바꾸기 (바꾸는 즉시 적용) */
+    fun updateCsvSchedule(schedule: CsvSchedule) {
+        viewModelScope.launch {
+            runCatching { csvSchedules.save(schedule) }
+                .onFailure { _snackbarMessage.value = "예약 저장 설정을 바꾸지 못했어요. ${it.message.orEmpty()}".trim() }
+        }
+    }
+
+    fun chooseCsvFolder(folderUri: String) {
+        viewModelScope.launch {
+            runCatching { csvSchedules.chooseFolder(folderUri) }
+                .onSuccess { _snackbarMessage.value = "'${it.folderName}' 폴더에 예약 저장합니다." }
+                .onFailure { _snackbarMessage.value = "이 폴더에는 저장할 수 없어요. 다른 폴더를 골라 주세요." }
+        }
+    }
+
+    fun notifyNoFolderPicker() {
+        _snackbarMessage.value = "이 휴대폰에서 폴더 선택 창을 열 수 없어요."
     }
 
     fun addCategory(

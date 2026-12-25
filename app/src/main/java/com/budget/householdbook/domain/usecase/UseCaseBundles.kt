@@ -34,6 +34,13 @@ data class TransactionUseCases(
     val exportCsv: ExportTransactionsCsvUseCase
 )
 
+/** CSV 예약 저장 */
+data class CsvScheduleUseCases(
+    val observe: ObserveCsvScheduleUseCase,
+    val save: SaveCsvScheduleUseCase,
+    val chooseFolder: ChooseCsvFolderUseCase
+)
+
 /** 카테고리 CRUD */
 data class CategoryUseCases(
     val add: AddCategoryUseCase,

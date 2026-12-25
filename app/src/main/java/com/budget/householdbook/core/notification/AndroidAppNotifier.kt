@@ -171,6 +171,22 @@ class AndroidAppNotifier(private val context: Context) : AppNotifier {
         manager.cancel(TAG_STATUS, reason.ordinal)
     }
 
+    // ---------------- CSV 예약 저장 ----------------
+
+    override fun notifyCsvExportFailed() {
+        val text = "저장할 폴더에 파일을 만들지 못했어요. 설정에서 폴더를 다시 골라 주세요."
+        val builder = base(CHANNEL_STATUS)
+            .setContentTitle("거래 내역 예약 저장을 하지 못했어요")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openAppIntent(MainActivity.TAB_SETTINGS, requestCode = REQUEST_CSV_EXPORT))
+        post(CHANNEL_STATUS, TAG_CSV_EXPORT, 0, builder)
+    }
+
+    override fun cancelCsvExportFailed() {
+        manager.cancel(TAG_CSV_EXPORT, 0)
+    }
+
     // ---------------- 공통 ----------------
 
     private fun base(channelId: String) = NotificationCompat.Builder(context, channelId)
@@ -232,7 +248,7 @@ class AndroidAppNotifier(private val context: Context) : AppNotifier {
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
                 },
                 NotificationChannel(CHANNEL_STATUS, CHANNEL_NAMES.getValue(CHANNEL_STATUS), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "결제 알림 읽기 권한이 꺼지거나 은행 내역 불러오기가 계속 실패하면 알려줘요"
+                    description = "결제 알림 읽기 권한이 꺼지거나 은행 내역 불러오기, CSV 예약 저장이 실패하면 알려줘요"
                 }
             )
         )
@@ -248,11 +264,13 @@ class AndroidAppNotifier(private val context: Context) : AppNotifier {
         private const val TAG_PENDING_BATCH = "pending_batch"
         private const val TAG_BUDGET = "budget"
         private const val TAG_STATUS = "status"
+        private const val TAG_CSV_EXPORT = "csv_export"
         private const val GROUP_PENDING = "com.budget.householdbook.PENDING"
 
         private const val REQUEST_SUMMARY = -1
         private const val REQUEST_BATCH = -2
         private const val REQUEST_STATUS = -10
+        private const val REQUEST_CSV_EXPORT = -20
         private const val REQUEST_BUDGET = 100_000
 
         private const val QUICK_SAVED_TIMEOUT_MILLIS = 4_000L

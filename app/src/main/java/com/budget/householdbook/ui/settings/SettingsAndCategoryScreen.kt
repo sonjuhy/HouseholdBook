@@ -63,6 +63,7 @@ import com.budget.householdbook.data.sync.RemoteSyncManager
 import com.budget.householdbook.data.work.BackgroundWorkScheduler
 import com.budget.householdbook.domain.model.FinancialInstitutions
 import com.budget.householdbook.domain.model.ThemeMode
+import com.budget.householdbook.domain.model.CsvSchedule
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.MemberNames
 import com.budget.householdbook.domain.model.UserTier
@@ -99,6 +100,10 @@ fun SettingsAndCategoryScreen(
     onRemoveIgnoredKeyword: (Long) -> Unit,
     onInsertSampleData: () -> Unit,
     onExportCsv: (uri: String, spaceIds: List<String>, fromMonthOffset: Int, toMonthOffset: Int) -> Unit,
+    csvSchedule: CsvSchedule,
+    onUpdateCsvSchedule: (CsvSchedule) -> Unit,
+    onChooseCsvFolder: (folderUri: String) -> Unit,
+    onNoFolderPicker: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onUpdateEnabledInstitutions: (Set<String>) -> Unit,
     onUpdateExcludedSources: (excludedIds: Set<String>, autoFilterDuplicates: Boolean) -> Unit,
@@ -624,6 +629,17 @@ fun SettingsAndCategoryScreen(
                 spaces = uiState.spaces,
                 currentSpaceId = uiState.currentSpace.id,
                 onExport = onExportCsv
+            )
+        }
+
+        // 5-1. CSV 예약 저장 (매일 · 매주 · 매월)
+        item {
+            CsvScheduleCard(
+                schedule = csvSchedule,
+                spaces = uiState.spaces,
+                onUpdate = onUpdateCsvSchedule,
+                onFolderChosen = onChooseCsvFolder,
+                onNoFolderPicker = onNoFolderPicker
             )
         }
 

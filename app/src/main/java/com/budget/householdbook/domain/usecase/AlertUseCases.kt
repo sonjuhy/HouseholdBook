@@ -15,6 +15,7 @@ import com.budget.householdbook.domain.repository.AlertStateRepository
 import com.budget.householdbook.domain.repository.AppNotifier
 import com.budget.householdbook.domain.model.fixedCostCategoryIds
 import com.budget.householdbook.domain.model.isFixedCostSpend
+import com.budget.householdbook.domain.model.sharedPocketCategories
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
@@ -104,13 +105,18 @@ class CheckBudgetAlertUseCase(
             .observeTransactionsInPeriod(spaceId, period.startMillis, period.endExclusiveMillis)
             .first()
             .filter { !it.isCanceled && it.syncStatus != SyncStatus.PENDING_DELETE }
-        // 고정비는 예산에서 빼지 않음
-        val fixedCostIds = categoryRepository.getCategoriesBySpaceOnce(spaceId).fixedCostCategoryIds()
-        val spent = active.filter { it.type == TransactionType.EXPENSE && !it.isFixedCostSpend(fixedCostIds) }.sumOf { it.amount }
+        // 고정비와 공용 비상금으로 쓴 돈은 예산에서 빼지 않음
+        val categories = categoryRepository.getCategoriesBySpaceOnce(spaceId)
+        val fixedCostIds = categories.fixedCostCategoryIds()
+        val sharedPocket = categories.sharedPocketCategories()
+        val spent = active
+            .filter { it.type == TransactionType.EXPENSE && !it.isFixedCostSpend(fixedCostIds) && !sharedPocket.isSpend(it) }
+            .sumOf { it.amount }
         val income = active.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
 
         // 수입이 있으면 쓸 수 있는 금액이 늘어나므로 그만큼 늦게 알림
-        val movedToPocket = pocketRepository.observeEntries().first().movedToPocketFrom(space, period)
+        val movedToPocket = pocketRepository.observeEntries().first().movedToPocketFrom(space, period) +
+            active.sumOf { sharedPocket.movedFromLiving(it) }
         val available = space.targetBudgetAmount + income - movedToPocket
         val level = when {
             // 예산을 모두 비상금으로 옮긴 뒤 쓴 경우

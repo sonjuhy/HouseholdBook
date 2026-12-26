@@ -59,6 +59,7 @@ import com.budget.householdbook.core.common.CurrencyAndDateFormatter
 import com.budget.householdbook.core.designsystem.IosHairlineDivider
 import com.budget.householdbook.core.designsystem.IosInsetGroupedCard
 import com.budget.householdbook.core.designsystem.IosPillChip
+import com.budget.householdbook.core.designsystem.IosSectionHeader
 import com.budget.householdbook.core.designsystem.IosSegmentedControl
 import com.budget.householdbook.core.designsystem.IosTintedButton
 import com.budget.householdbook.data.local.entity.CategoryEntity
@@ -68,6 +69,8 @@ import com.budget.householdbook.domain.model.AnalysisQuery
 import com.budget.householdbook.domain.model.CategoryAmount
 import com.budget.householdbook.domain.model.ComparisonPeriod
 import com.budget.householdbook.domain.model.LedgerAnalysis
+import com.budget.householdbook.domain.model.SpaceType
+import com.budget.householdbook.domain.model.SpendArea
 import com.budget.householdbook.domain.model.SubCategoryAmount
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.ui.MonthStepperRow
@@ -98,6 +101,7 @@ private const val TRANSACTIONS_PAGE = 20
  * 장부 > 분석
  * - 여러 달: 달마다 금액 막대 + 분류 목록. 막대를 누르면 그 달 보기로 넘어감
  * - 한 달('이번 달' 또는 막대로 고른 달): 도넛 + 분류 목록
+ * - 공통 생활비의 지출은 생활비·고정비·비상금 영역을 골라서 볼 수 있음 (여러 개 가능)
  * - 검색어가 있으면 가게 이름·메모에 그 글자가 든 내역과 합계
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -117,7 +121,9 @@ fun LedgerAnalysisScreen(
     var customTo by rememberSaveable { mutableIntStateOf(0) }
     // 월별 비교에서 막대를 눌러 들어간 달 (null이면 비교 화면)
     var openedMonth by rememberSaveable { mutableStateOf<Int?>(null) }
-    var selectedCategoryId by rememberSaveable(space.id, type) { mutableStateOf<Long?>(null) }
+    var selectedAreas by rememberSaveable { mutableStateOf(SpendArea.entries.toList()) }
+    val usesAreas = space.type == SpaceType.SHARED && type == TransactionType.EXPENSE
+    var selectedCategoryId by rememberSaveable(space.id, type, selectedAreas) { mutableStateOf<Long?>(null) }
 
     val (rangeFrom, rangeTo) = when (preset) {
         AnalysisPreset.THIS_MONTH -> 0 to 0
@@ -129,7 +135,8 @@ fun LedgerAnalysisScreen(
         type = type,
         fromMonthOffset = openedMonth ?: rangeFrom,
         toMonthOffset = openedMonth ?: rangeTo,
-        keyword = keyword.trim()
+        keyword = keyword.trim(),
+        areas = if (usesAreas) selectedAreas.toSet() else SpendArea.entries.toSet()
     )
     LaunchedEffect(query) { onQueryChange(query) }
     // 달을 보다가 뒤로 가면 월별 비교로
@@ -171,6 +178,7 @@ fun LedgerAnalysisScreen(
                         )
                     }
                 }
+                if (usesAreas) AreaFilter(selected = selectedAreas, onSelect = { selectedAreas = it })
             }
         }
 
@@ -232,6 +240,7 @@ fun LedgerAnalysisScreen(
                 result.query.isSingleMonth -> item(key = "month") {
                     SingleMonthResult(
                         analysis = result,
+                        spaceType = space.type,
                         categories = categories,
                         today = today,
                         selectedCategoryId = selectedCategoryId,
@@ -242,10 +251,12 @@ fun LedgerAnalysisScreen(
                 else -> item(key = "trend") {
                     TrendResult(
                         analysis = result,
+                        spaceType = space.type,
                         categories = categories,
                         today = today,
                         selectedCategoryId = selectedCategoryId,
                         onSelectCategory = { selectedCategoryId = it },
+                        onSelectArea = { selectedAreas = listOf(it) },
                         onOpenMonth = { openedMonth = it },
                         onTransactionClick = onTransactionClick
                     )
@@ -280,6 +291,60 @@ private fun KeywordField(value: String, onValueChange: (String) -> Unit) {
     )
 }
 
+/** `전체 | 생활비 | 고정비 | 비상금`. 전체에서 하나를 누르면 그것만, 그다음부터는 더하거나 뺌 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AreaFilter(selected: List<SpendArea>, onSelect: (List<SpendArea>) -> Unit) {
+    val isAll = selected.size == SpendArea.entries.size
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        IosPillChip(label = "전체", selected = isAll, onClick = { onSelect(SpendArea.entries.toList()) })
+        SpendArea.entries.forEach { area ->
+            IosPillChip(
+                label = area.label,
+                selected = !isAll && area in selected,
+                onClick = {
+                    val next = when {
+                        isAll -> listOf(area)
+                        area in selected -> selected - area
+                        else -> selected + area
+                    }
+                    onSelect(next.ifEmpty { SpendArea.entries.toList() })
+                },
+                dotColor = areaColor(area)
+            )
+        }
+    }
+}
+
+/** 비상금만 볼 때: 나눌 분류가 없으므로 쓴 내역을 바로 보여줌 */
+@Composable
+private fun PocketSpendList(
+    analysis: LedgerAnalysis,
+    categories: List<CategoryEntity>,
+    today: LocalDate,
+    onTransactionClick: (TransactionEntity) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        IosSectionHeader(title = "비상금으로 쓴 내역")
+        IosInsetGroupedCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+            PagedTransactions(analysis.transactions, analysis.query, categories, today, onTransactionClick)
+        }
+    }
+}
+
+private fun LedgerAnalysis.isPocketOnly(): Boolean = areas.isNotEmpty() && query.areas == setOf(SpendArea.POCKET)
+
+/** 무엇의 합계인지: 지출 / 고정비 / 생활비 + 비상금 */
+private fun AnalysisQuery.subjectName(spaceType: SpaceType): String =
+    if (spaceType != SpaceType.SHARED || type != TransactionType.EXPENSE || areas.size == SpendArea.entries.size) {
+        type.displayName
+    } else {
+        areas.sorted().joinToString(" + ") { it.label }
+    }
+
 // ---------------- 여러 달 ----------------
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -290,11 +355,15 @@ private fun TrendResult(
     today: LocalDate,
     selectedCategoryId: Long?,
     onSelectCategory: (Long?) -> Unit,
+    spaceType: SpaceType,
+    onSelectArea: (SpendArea) -> Unit,
     onOpenMonth: (Int) -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val selected = analysis.categories.firstOrNull { it.categoryId == selectedCategoryId }
-    val typeName = analysis.query.type.displayName
+    val typeName = analysis.query.subjectName(spaceType)
+    // 영역이 둘 이상이면 영역별로 쌓은 막대와 영역 목록, 하나면 그 영역의 분류
+    val areas = analysis.areas.takeIf { it.size > 1 }.orEmpty()
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         IosInsetGroupedCard(contentPadding = PaddingValues(16.dp)) {
@@ -320,7 +389,9 @@ private fun TrendResult(
             MonthlyBars(
                 months = analysis.months,
                 amounts = selected?.monthlyAmounts ?: analysis.months.map { it.amount },
-                onMonthClick = onOpenMonth
+                onMonthClick = onOpenMonth,
+                barColor = areaColor(analysis.areas.firstOrNull()?.area ?: SpendArea.LIVING),
+                layers = areas.sortedBy { it.area }.map { BarLayer(it.area.label, areaColor(it.area), it.monthlyAmounts) }
             )
             Text(
                 text = if (analysis.months.size > MAX_FIXED_BARS) {
@@ -337,12 +408,44 @@ private fun TrendResult(
             EmptyResult("이 기간에는 $typeName 내역이 없어요.")
             return@Column
         }
+        if (areas.isNotEmpty()) {
+            IosInsetGroupedCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+                areas.forEachIndexed { index, item ->
+                    if (index > 0) IosHairlineDivider()
+                    AmountBarRow(
+                        name = item.area.label,
+                        amount = item.amount,
+                        percent = item.percent,
+                        change = item.change,
+                        color = areaColor(item.area),
+                        comparison = analysis.comparison,
+                        type = analysis.query.type,
+                        onClickLabel = "${item.area.label}만 보기",
+                        onClick = { onSelectArea(item.area) }
+                    )
+                }
+                IosHairlineDivider()
+                TransactionsToggle(
+                    label = "전체",
+                    transactions = analysis.transactions,
+                    stateKey = analysis.query,
+                    categories = categories,
+                    today = today,
+                    onTransactionClick = onTransactionClick
+                )
+            }
+            return@Column
+        }
+        if (analysis.isPocketOnly()) {
+            PocketSpendList(analysis, categories, today, onTransactionClick)
+            return@Column
+        }
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IosPillChip(label = "전체", selected = selected == null, onClick = { onSelectCategory(null) })
+            IosPillChip(label = "모든 분류", selected = selected == null, onClick = { onSelectCategory(null) })
             analysis.categories.forEach { category ->
                 IosPillChip(
                     label = category.name,
@@ -380,7 +483,7 @@ private fun TrendResult(
             } else {
                 SubCategoryRows(selected.subCategories, Modifier.padding(vertical = 8.dp))
             }
-            IosHairlineDivider()
+            if (selected == null || selected.subCategories.isNotEmpty()) IosHairlineDivider()
             TransactionsToggle(
                 label = selected?.name ?: "전체",
                 transactions = analysis.transactionsOf(selected?.categoryId),
@@ -398,6 +501,7 @@ private fun TrendResult(
 @Composable
 private fun SingleMonthResult(
     analysis: LedgerAnalysis,
+    spaceType: SpaceType,
     categories: List<CategoryEntity>,
     today: LocalDate,
     selectedCategoryId: Long?,
@@ -405,7 +509,8 @@ private fun SingleMonthResult(
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val month = analysis.months.single()
-    val typeName = analysis.query.type.displayName
+    val typeName = analysis.query.subjectName(spaceType)
+    val colors = categoryColors(analysis.categories)
     val title = if (month.monthOffset == 0) "이번 달 $typeName" else "${month.startDate.monthValue}월 $typeName"
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -420,7 +525,7 @@ private fun SingleMonthResult(
             ) {
                 val main = analysis.categories.take(DONUT_MAX_SLICES)
                 val rest = analysis.categories.drop(DONUT_MAX_SLICES)
-                val slices = main.mapIndexed { index, c -> DonutSlice(c.name, c.amount, sliceColor(index)) } +
+                val slices = main.mapIndexed { index, c -> DonutSlice(c.name, c.amount, colors[index]) } +
                     if (rest.isEmpty()) emptyList() else listOf(DonutSlice("그 외", rest.sumOf { it.amount }, IosSystemGray))
                 CategoryDonut(title = title, total = analysis.totalAmount, slices = slices)
                 Spacer(modifier = Modifier.height(8.dp))
@@ -434,19 +539,24 @@ private fun SingleMonthResult(
             }
         }
 
+        if (analysis.isPocketOnly()) {
+            PocketSpendList(analysis, categories, today, onTransactionClick)
+            return@Column
+        }
+
         IosInsetGroupedCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
             analysis.categories.forEachIndexed { index, category ->
                 if (index > 0) IosHairlineDivider()
                 val isOpen = category.categoryId == selectedCategoryId
                 CategoryBarRow(
                     category = category,
-                    color = sliceColor(index),
+                    color = colors[index],
                     comparison = analysis.comparison,
                     type = analysis.query.type,
                     isOpen = isOpen,
                     onClick = { onSelectCategory(if (isOpen) null else category.categoryId) }
                 ) {
-                    SubCategoryRows(
+                    if (category.subCategories.isNotEmpty()) SubCategoryRows(
                         subs = category.subCategories,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -478,54 +588,77 @@ private fun CategoryBarRow(
     openedContent: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    onClickLabel = if (isOpen) "세부 분류 접기" else "세부 분류 보기",
-                    onClick = onClick
-                )
-                .padding(vertical = 10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(color)
-                )
-                Spacer(modifier = Modifier.width(7.dp))
-                Text(
-                    text = "${category.name} ${percentLabel(category.percent)}",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                AmountText(category.amount)
-            }
-            Spacer(modifier = Modifier.height(6.dp))
+        AmountBarRow(
+            name = category.name,
+            amount = category.amount,
+            percent = category.percent,
+            change = category.change,
+            color = color,
+            comparison = comparison,
+            type = type,
+            onClickLabel = if (isOpen) "세부 분류 접기" else "세부 분류 보기",
+            onClick = onClick
+        )
+        if (isOpen) openedContent()
+    }
+}
+
+/** 이름·비율·금액 + 비율 막대 + 지난 기간과의 차이 */
+@Composable
+private fun AmountBarRow(
+    name: String,
+    amount: Long,
+    percent: Float,
+    change: Long,
+    color: Color,
+    comparison: ComparisonPeriod,
+    type: TransactionType,
+    onClickLabel: String,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = onClickLabel, onClick = onClick)
+            .padding(vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .size(10.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(color)
+            )
+            Spacer(modifier = Modifier.width(7.dp))
+            Text(
+                text = "$name ${percentLabel(percent)}",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            AmountText(amount)
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth((percent / 100f).coerceIn(0.005f, 1f))
                     .height(7.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth((category.percent / 100f).coerceIn(0.005f, 1f))
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(color)
-                )
-            }
-            Spacer(modifier = Modifier.height(3.dp))
-            ChangeText(comparison, category.change, type)
+                    .background(color)
+            )
         }
-        if (isOpen) openedContent()
+        Spacer(modifier = Modifier.height(3.dp))
+        ChangeText(comparison, change, type)
     }
 }
 

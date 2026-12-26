@@ -91,6 +91,8 @@ class RoomTransactionRepository(private val dao: TransactionDao) : TransactionRe
         startMillis: Long,
         endExclusiveMillis: Long
     ): Flow<List<TransactionEntity>> = dao.observeTransactionsInPeriod(spaceId, startMillis, endExclusiveMillis)
+    override fun observeTransactionsInCategory(spaceId: String, categoryId: Long): Flow<List<TransactionEntity>> =
+        dao.observeTransactionsInCategory(spaceId, categoryId)
     override suspend fun getById(transactionId: Long): TransactionEntity? = dao.getById(transactionId)
     override suspend fun getByRemoteId(remoteId: String): TransactionEntity? = dao.getByRemoteId(remoteId)
     override suspend fun findCancelCandidatesByAmount(amount: Long, sinceMillis: Long): List<TransactionEntity> =

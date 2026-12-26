@@ -61,6 +61,7 @@ import com.budget.householdbook.core.designsystem.IosTintedButton
 import com.budget.householdbook.domain.model.MealType
 import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.ui.HouseholdUiState
+import com.budget.householdbook.ui.pocket.PocketEdit
 import com.budget.householdbook.ui.theme.ExpenseCoral
 import com.budget.householdbook.ui.theme.IncomeBlue
 import com.budget.householdbook.ui.theme.IosSystemGray
@@ -77,7 +78,9 @@ fun DashboardScreen(
     onRecordCustomMeal: (amount: Long, label: String) -> Unit,
     onUpdateBudgetAndDay: (Long, Int) -> Unit,
     onSaveFixedCostItem: (itemId: Long?, name: String, emoji: String, paymentNames: List<String>) -> Unit,
-    onDeleteFixedCostItem: (itemId: Long) -> Unit
+    onDeleteFixedCostItem: (itemId: Long) -> Unit,
+    onSaveSharedPocketEntry: (PocketEdit) -> Unit,
+    onDeleteSharedPocketEntry: (transactionId: Long) -> Unit
 ) {
     var showBudgetEditDialog by remember { mutableStateOf(false) }
     var showCustomMealDialog by remember { mutableStateOf(false) }
@@ -96,6 +99,7 @@ fun DashboardScreen(
         return
     }
     val showFixedCost = isShared && sharedTab == SharedHomeTab.FIXED
+    val showSharedPocket = isShared && sharedTab == SharedHomeTab.POCKET
 
     LazyColumn(
         modifier = Modifier
@@ -157,7 +161,7 @@ fun DashboardScreen(
             }
         }
 
-        // 2-0. 공통 생활비: 생활비 + 고정비 합계, 아래에서 볼 쪽 고르기
+        // 2-0. 공통 생활비: 생활비 + 고정비 + 비상금으로 쓴 돈 합계, 아래에서 볼 쪽 고르기
         if (isShared) {
             item {
                 SharedTotalCard(
@@ -166,6 +170,7 @@ fun DashboardScreen(
                     billingStartDay = uiState.currentSpace.billingStartDay,
                     livingAmount = uiState.totalSpentAmount,
                     fixedAmount = uiState.fixedCostAmount,
+                    pocketAmount = uiState.pocketSpentAmount,
                     onChangeMonthOffset = onChangeMonthOffset
                 )
             }
@@ -189,8 +194,19 @@ fun DashboardScreen(
             }
         }
 
+        if (showSharedPocket) {
+            item {
+                SharedPocketContent(
+                    pocket = uiState.sharedPocket,
+                    monthLabel = if (uiState.monthOffset == 0) "이번 달" else "${uiState.billingPeriod.startDate.monthValue}월에",
+                    onSave = onSaveSharedPocketEntry,
+                    onDelete = onDeleteSharedPocketEntry
+                )
+            }
+        }
+
         // 2. 목표 예산 카드
-        if (!showFixedCost) item {
+        if (!showFixedCost && !showSharedPocket) item {
             val isOverBudget = uiState.remainingBudgetAmount < 0L
             val progress = uiState.budgetUsageRatio.coerceIn(0f, 1f)
             val progressColor = when {
@@ -315,7 +331,7 @@ fun DashboardScreen(
                         }
                     }
 
-                    // 비상금과 오간 돈 (개인 용돈만): 지출·수입이 아니라 쓸 수 있는 금액에서 빼거나 더함
+                    // 비상금과 오간 돈 (용돈 ↔ 내 비상금, 생활비 ↔ 공용 비상금): 지출·수입이 아니라 쓸 수 있는 금액에서 빼거나 더함
                     if (uiState.movedToPocketAmount != 0L) {
                         val moved = uiState.movedToPocketAmount
                         Spacer(modifier = Modifier.height(6.dp))
@@ -385,7 +401,7 @@ fun DashboardScreen(
         }
 
         // 3. 집밥 절약 빠른 카운트 카드
-        if (!showFixedCost) item {
+        if (!showFixedCost && !showSharedPocket) item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IosSectionHeader(
                     title = "집밥 절약 기록",
@@ -449,7 +465,7 @@ fun DashboardScreen(
         }
 
         // 4. 방안 3 적용: Apple Inset Grouped Table 스타일 카테고리 & 들여쓰기(Sub-Row) 세부 카테고리 지출 요약
-        if (!showFixedCost) item {
+        if (!showFixedCost && !showSharedPocket) item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IosSectionHeader(title = "카테고리 및 세부 카테고리별 지출")
 

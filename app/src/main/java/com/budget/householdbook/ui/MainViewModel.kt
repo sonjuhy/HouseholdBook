@@ -28,6 +28,7 @@ import com.budget.householdbook.domain.model.LedgerAnalysis
 import com.budget.householdbook.domain.model.MealType
 import com.budget.householdbook.domain.model.PocketDirection
 import com.budget.householdbook.domain.model.SecondPocket
+import com.budget.householdbook.domain.model.SharedPocketSummary
 import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.ThemeMode
 import com.budget.householdbook.domain.model.TransactionType
@@ -81,9 +82,12 @@ data class HouseholdUiState(
     /** 고정비로 쓴 금액 (공통 생활비만, 예산에서 빼지 않음) */
     val fixedCostAmount: Long = 0L,
     val fixedCost: FixedCostSummary = FixedCostSummary(),
+    /** 공용 비상금으로 쓴 금액 (공통 생활비만, 예산에서 빼지 않음) */
+    val pocketSpentAmount: Long = 0L,
+    val sharedPocket: SharedPocketSummary = SharedPocketSummary(),
     val totalIncomeAmount: Long = 0L,
     val totalTransferAmount: Long = 0L,
-    /** 이번 주기에 비상금으로 옮긴 금액 (개인 용돈만, 음수면 비상금에서 받은 돈이 더 많음) */
+    /** 이번 주기에 비상금으로 옮긴 금액 (음수면 비상금에서 받은 돈이 더 많음) */
     val movedToPocketAmount: Long = 0L,
     val availableBudgetAmount: Long = 1_500_000L,
     val remainingBudgetAmount: Long = 1_500_000L,
@@ -92,7 +96,7 @@ data class HouseholdUiState(
     val totalMealCount: Int = 0,
     val totalMealSavedAmount: Long = 0L,
     val categorySpendSummaries: List<CategorySpendSummary> = emptyList(),
-    /** 비상금 기록 전체 (최근 순) */
+    /** 내 비상금 기록 전체 (최근 순) */
     val pocketEntries: List<PocketEntryEntity> = emptyList()
 )
 
@@ -115,6 +119,8 @@ private fun HouseholdOverview.toUiState() = HouseholdUiState(
     totalSpentAmount = budget.totalSpentAmount,
     fixedCostAmount = budget.fixedCostAmount,
     fixedCost = fixedCost,
+    pocketSpentAmount = budget.pocketSpentAmount,
+    sharedPocket = sharedPocket,
     totalIncomeAmount = budget.totalIncomeAmount,
     totalTransferAmount = budget.totalTransferAmount,
     movedToPocketAmount = budget.movedToPocketAmount,
@@ -183,7 +189,7 @@ class MainViewModel(
         _analysisQuery.value = query
     }
 
-    /** 비상금 넣기·꺼내기 저장 (id가 0이면 새 기록) */
+    /** 내 비상금 넣기·꺼내기 저장 (id가 0이면 새 기록) */
     fun savePocketEntry(
         id: Long,
         direction: PocketDirection,
@@ -200,6 +206,30 @@ class MainViewModel(
                         id != 0L -> "비상금 기록을 고쳤어요."
                         direction == PocketDirection.DEPOSIT -> "비상금에 ${won}을 넣었어요."
                         else -> "비상금에서 ${won}을 꺼냈어요."
+                    }
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "비상금 기록을 저장하지 못했어요." }
+        }
+    }
+
+    /** 공용 비상금 넣기·꺼내 쓰기 저장 (id가 0이면 새 기록, 아니면 그 거래를 수정) */
+    fun saveSharedPocketEntry(
+        id: Long,
+        direction: PocketDirection,
+        amount: Long,
+        linkedToLiving: Boolean,
+        title: String,
+        occurredAt: Long
+    ) {
+        viewModelScope.launch {
+            runCatching { pocket.saveShared(id, direction, amount, linkedToLiving, title, occurredAt) }
+                .onSuccess {
+                    val won = CurrencyAndDateFormatter.formatWon(amount)
+                    _snackbarMessage.value = when {
+                        id != 0L -> "공용 비상금 기록을 고쳤어요."
+                        direction == PocketDirection.DEPOSIT -> "공용 비상금에 ${won}을 넣었어요."
+                        linkedToLiving -> "공용 비상금에서 ${won}을 생활비로 옮겼어요."
+                        else -> "공용 비상금으로 ${won}을 썼어요."
                     }
                 }
                 .onFailure { _snackbarMessage.value = it.message ?: "비상금 기록을 저장하지 못했어요." }
@@ -303,7 +333,7 @@ class MainViewModel(
                 subCategoryId = subCategoryId
             )
             _snackbarMessage.value = if (targetSpaceId == SecondPocket.DESTINATION_ID) {
-                "'$merchantOrTitle' 내역을 비상금에 저장했어요."
+                "'$merchantOrTitle' 내역을 내 비상금에 저장했어요."
             } else {
                 "'$merchantOrTitle' 내역이 장부에 등록되었습니다."
             }

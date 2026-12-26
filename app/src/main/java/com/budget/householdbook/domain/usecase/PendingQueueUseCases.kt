@@ -17,6 +17,7 @@ import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.UserTier
+import com.budget.householdbook.domain.model.isSharedPocketRoot
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
@@ -45,7 +46,8 @@ class ApprovePendingItemUseCase(
     private val ruleRepository: AutomationRuleRepository,
     private val settingsRepository: SettingsRepository,
     private val sharedSyncRepository: SharedSyncRepository,
-    private val pocketRepository: PocketRepository
+    private val pocketRepository: PocketRepository,
+    private val categoryRepository: CategoryRepository
 ) {
     suspend operator fun invoke(
         pendingId: Long,
@@ -66,6 +68,7 @@ class ApprovePendingItemUseCase(
         }
         val settings = settingsRepository.userSettingsFlow.first()
         val space = spaceRepository.getSpaceById(targetSpaceId)
+        val isSharedPocket = categoryRepository.getById(categoryId)?.isSharedPocketRoot() == true
 
         transactionRunner.runInTransaction {
             transactionRepository.insertTransaction(
@@ -99,9 +102,9 @@ class ApprovePendingItemUseCase(
                     ?.let { partner -> pendingQueueRepository.updateStatus(partner.id, QueueStatus.APPROVED) }
             }
 
-            // 가맹점명 -> 세부 카테고리 학습 저장
+            // 가맹점명 -> 세부 카테고리 학습 저장 (비상금으로 쓴 것은 그때뿐이라 배우지 않음)
             val cleanMerchant = merchantOrTitle.trim()
-            if (cleanMerchant.length >= 2 && transactionType != TransactionType.TRANSFER) {
+            if (cleanMerchant.length >= 2 && transactionType != TransactionType.TRANSFER && !isSharedPocket) {
                 ruleRepository.upsertMerchantRule(
                     MerchantCategoryRuleEntity(
                         merchantKeyword = cleanMerchant,

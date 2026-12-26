@@ -57,7 +57,7 @@ class PendingQueueUseCasesTest {
 
     private val enqueue = EnqueueParsedDraftUseCase(settings, rules, categories, transactions, pending)
     private val syncShared = SyncSharedChangesUseCase(settings, spaces, sync)
-    private val approve = ApprovePendingItemUseCase(runner, pending, transactions, spaces, rules, settings, sync, pocket)
+    private val approve = ApprovePendingItemUseCase(runner, pending, transactions, spaces, rules, settings, sync, pocket, categories)
     private val applyMatchedCancel = ApplyMatchedCancelUseCase(runner, pending, transactions, syncShared)
     private val approveAll = ApproveAllPendingItemsUseCase(pending, categories, approve, applyMatchedCancel)
     private val approveSplit = ApproveSplitPendingItemUseCase(runner, pending, transactions, spaces, settings, sync)

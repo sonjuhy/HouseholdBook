@@ -387,14 +387,14 @@ private fun IosNavigationHeader(
 
                 // Apple iOS UISegmentedControl 슬라이딩 공간 피커
                 if (showPocketOption && uiState.spaces.isNotEmpty()) {
-                    // 홈: [용돈 | 생활비 | 비상금] 세 칸 (좁아서 짧은 이름)
+                    // 홈: [용돈 | 생활비 | 내 비상금] 세 칸 (좁아서 짧은 이름)
                     IosSegmentedControl(
                         items = uiState.spaces.map { it.id } + SecondPocket.DESTINATION_ID,
                         selectedItem = if (isPocketSelected) SecondPocket.DESTINATION_ID else uiState.currentSpace.id,
                         onItemSelected = { id -> if (id == SecondPocket.DESTINATION_ID) onSelectPocket() else onSelectSpace(id) },
                         labelProvider = { id ->
                             when (uiState.spaces.firstOrNull { it.id == id }?.type) {
-                                null -> "🐷 비상금"
+                                null -> "🐷 내 비상금"
                                 SpaceType.SHARED -> "👥 생활비"
                                 SpaceType.PERSONAL -> "👤 용돈"
                             }

@@ -54,13 +54,15 @@ data class CategorySpendSummary(
  * - 쓸 수 있는 금액 = 목표 예산 + 이번 주기 수입 - 비상금으로 옮긴 금액, 남은 예산 = 쓸 수 있는 금액 - 지출
  */
 data class BudgetSummary(
-    /** 예산에서 빼는 지출 (고정비 제외) */
+    /** 예산에서 빼는 지출 (고정비·공용 비상금 제외) */
     val totalSpentAmount: Long = 0L,
     /** 고정비로 쓴 금액 (공통 생활비만, 예산에서 빼지 않음) */
     val fixedCostAmount: Long = 0L,
+    /** 공용 비상금으로 쓴 금액 (공통 생활비만, 예산에서 빼지 않음) */
+    val pocketSpentAmount: Long = 0L,
     val totalIncomeAmount: Long = 0L,
     val totalTransferAmount: Long = 0L,
-    /** 비상금으로 옮긴 금액 (개인 용돈만, 음수면 비상금에서 받은 돈이 더 많음) */
+    /** 비상금으로 옮긴 금액 (용돈 → 내 비상금, 생활비 → 공용 비상금. 음수면 비상금에서 받은 돈이 더 많음) */
     val movedToPocketAmount: Long = 0L,
     /** 목표 예산 + 수입 - 비상금으로 옮긴 금액 */
     val availableBudgetAmount: Long = 0L,
@@ -92,7 +94,9 @@ data class HouseholdOverview(
     val budget: BudgetSummary,
     /** 고정비 항목별 금액 (공통 생활비를 볼 때만 채움) */
     val fixedCost: FixedCostSummary,
-    /** 비상금 기록 (최근 순, 월과 상관없이 전체) */
+    /** 공용 비상금 (공통 생활비를 볼 때만 채움) */
+    val sharedPocket: SharedPocketSummary,
+    /** 내 비상금 기록 (최근 순, 월과 상관없이 전체) */
     val pocketEntries: List<PocketEntryEntity>,
     val totalMealCount: Int,
     val totalMealSavedAmount: Long

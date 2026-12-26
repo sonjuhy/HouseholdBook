@@ -13,14 +13,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.budget.householdbook.core.database.AppDatabase
 import com.budget.householdbook.data.local.entity.CategoryEntity
 import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.AnalysisQuery
+import com.budget.householdbook.domain.model.FixedCost
 import com.budget.householdbook.domain.model.LedgerAnalysis
 import com.budget.householdbook.domain.model.PocketDirection
+import com.budget.householdbook.domain.model.SharedPocket
 import com.budget.householdbook.domain.model.SpaceType
+import com.budget.householdbook.domain.model.SpendArea
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.usecase.CalculateLedgerAnalysisUseCase
 import com.budget.householdbook.ui.ledger.LedgerAnalysisScreen
@@ -43,11 +47,14 @@ class LedgerAnalysisScreenTest {
     val composeRule = createComposeRule()
 
     private val today = LocalDate.of(2026, 12, 22)
-    private val space = LedgerSpaceEntity(id = "s", name = "공통", type = SpaceType.SHARED, billingStartDay = 1)
+    private val space = LedgerSpaceEntity(id = AppDatabase.SPACE_ID_SHARED, name = "공통", type = SpaceType.SHARED, billingStartDay = 1)
     private val categories = listOf(
-        CategoryEntity(id = 1, spaceId = "s", name = "식비"),
-        CategoryEntity(id = 2, spaceId = "s", parentId = 1, name = "장보기"),
-        CategoryEntity(id = 3, spaceId = "s", name = "교통")
+        CategoryEntity(id = 1, spaceId = AppDatabase.SPACE_ID_SHARED, name = "식비"),
+        CategoryEntity(id = 2, spaceId = AppDatabase.SPACE_ID_SHARED, parentId = 1, name = "장보기"),
+        CategoryEntity(id = 3, spaceId = AppDatabase.SPACE_ID_SHARED, name = "교통"),
+        CategoryEntity(id = 20, spaceId = AppDatabase.SPACE_ID_SHARED, name = "고정비", remoteId = FixedCost.ROOT_REMOTE_ID),
+        CategoryEntity(id = 21, spaceId = AppDatabase.SPACE_ID_SHARED, parentId = 20, name = "월세"),
+        CategoryEntity(id = 30, spaceId = AppDatabase.SPACE_ID_SHARED, name = SharedPocket.ROOT_NAME, remoteId = SharedPocket.ROOT_REMOTE_ID)
     )
     private val transactions = listOf(
         tx(1, 100_000, LocalDate.of(2026, 11, 3), 1, 2, "이마트"),
@@ -56,14 +63,14 @@ class LedgerAnalysisScreenTest {
     )
 
     private fun tx(id: Long, amount: Long, date: LocalDate, cat: Long, sub: Long?, title: String) = TransactionEntity(
-        id = id, remoteId = "r$id", spaceId = "s", type = TransactionType.EXPENSE, amount = amount, categoryId = cat,
+        id = id, remoteId = "r$id", spaceId = AppDatabase.SPACE_ID_SHARED, type = TransactionType.EXPENSE, amount = amount, categoryId = cat,
         subCategoryId = sub, merchantOrTitle = title,
         transactionDate = date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     )
 
     private var lastQuery: AnalysisQuery? = null
 
-    private fun setAnalysis() {
+    private fun setAnalysis(transactions: List<TransactionEntity> = this.transactions) {
         val calculate = CalculateLedgerAnalysisUseCase()
         composeRule.setContent {
             var analysis by androidx.compose.runtime.remember { mutableStateOf<LedgerAnalysis?>(null) }
@@ -117,6 +124,36 @@ class LedgerAnalysisScreenTest {
         composeRule.onNodeWithText("가게 이름이나 메모로 찾기").performTextInput("쿠팡")
         composeRule.waitForIdle()
         composeRule.onNodeWithText("'쿠팡' 지출 · 1건").assertExists()
+    }
+
+    @Test
+    fun 영역을_골라_묶어_보고_막대를_눌러_달로_들어가도_고른_영역이_유지된다() {
+        setAnalysis(
+            transactions + listOf(
+                tx(4, 700_000, LocalDate.of(2026, 11, 5), 20, 21, "집주인"),
+                tx(5, 40_000, LocalDate.of(2026, 11, 7), 30, null, "안과")
+            )
+        )
+        composeRule.onNodeWithContentDescription("2026년 11월 860,000원, 생활비 120,000원, 고정비 700,000원, 비상금 40,000원").assertExists()
+        composeRule.onNodeWithText("고정비 77%").assertExists()
+
+        // 전체에서 하나를 누르면 그것만, 하나 더 누르면 묶어서
+        composeRule.onNodeWithText("생활비").performClick()
+        composeRule.onNodeWithText("3개월 생활비 합계").assertExists()
+        composeRule.onNodeWithText("비상금").performClick()
+        composeRule.onNodeWithText("3개월 생활비 + 비상금 합계").assertExists()
+        assertEquals(setOf(SpendArea.LIVING, SpendArea.POCKET), lastQuery?.areas)
+
+        composeRule.onNodeWithContentDescription("2026년 11월 160,000원", substring = true).performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf(SpendArea.LIVING, SpendArea.POCKET), lastQuery?.areas)
+        assertEquals(-1, lastQuery?.fromMonthOffset)
+
+        // 비상금만 보면 쓴 내역이 바로 나옴
+        composeRule.onNodeWithText("생활비").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("비상금으로 쓴 내역"))
+        composeRule.onNodeWithText("안과").assertExists()
     }
 
     @Test

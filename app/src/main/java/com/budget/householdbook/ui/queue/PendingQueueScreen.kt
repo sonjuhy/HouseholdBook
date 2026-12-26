@@ -78,7 +78,11 @@ import com.budget.householdbook.domain.model.QueueKind
 import com.budget.householdbook.domain.model.SecondPocket
 import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.TransactionType
+import com.budget.householdbook.domain.model.SpendArea
 import com.budget.householdbook.domain.model.fixedCostCategoryIds
+import com.budget.householdbook.domain.model.isSharedPocketMove
+import com.budget.householdbook.domain.model.isSharedPocketRoot
+import com.budget.householdbook.domain.model.sharedPocketCategories
 import com.budget.householdbook.ui.HouseholdUiState
 import com.budget.householdbook.ui.shortLabel
 import com.budget.householdbook.ui.theme.ExpenseCoral
@@ -870,7 +874,7 @@ private fun PendingQueueItemCard(
                     }
                     // 비상금으로 결제한 것이면 연결할 장부 내역이 없으므로 환불로 다시 넣음
                     IosTintedButton(
-                        text = "🐷 비상금에 환불로 넣기",
+                        text = "🐷 내 비상금에 환불로 넣기",
                         onClick = onRefundToPocket,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -903,7 +907,7 @@ private fun PendingQueueItemCard(
                     )
                 }
 
-                // 2) 저장할 곳: [개인 | 공용 | 비상금] (추천 공간이 미리 선택됨)
+                // 2) 저장할 곳: [개인 | 공용 | 내 비상금] (추천 공간이 미리 선택됨)
                 if (uiState.spaces.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -981,7 +985,7 @@ private fun PendingQueueItemCard(
                     icon = Icons.Default.Edit
                 )
                 IosFilledButton(
-                    text = "${if (isPocket) "비상금" else uiState.spaces.firstOrNull { it.id == selectedSpaceId }?.shortLabel().orEmpty()}에 저장",
+                    text = "${if (isPocket) "내 비상금" else uiState.spaces.firstOrNull { it.id == selectedSpaceId }?.shortLabel().orEmpty()}에 저장",
                     onClick = {
                         onQuickApprove(selectedSpaceId, selectedType, selectedCatId ?: 1L, selectedSubId)
                     },
@@ -1126,14 +1130,14 @@ private fun pendingSpaceSummary(uiState: HouseholdUiState): String =
     uiState.spaces.joinToString(" · ") { space ->
         "${space.shortLabel()} ${uiState.pendingQueue.count { it.suggestedSpaceId == space.id }}건"
     } + uiState.pendingQueue.count { it.suggestedSpaceId == SecondPocket.DESTINATION_ID }
-        .let { if (it > 0) " · 비상금 ${it}건" else "" }
+        .let { if (it > 0) " · 내 비상금 ${it}건" else "" }
 
 /** 대기 내역을 저장할 수 있는 곳: 장부들 + 비상금 */
 private fun saveDestinations(uiState: HouseholdUiState): List<String> =
     uiState.spaces.map { it.id } + SecondPocket.DESTINATION_ID
 
 private fun destinationLabel(uiState: HouseholdUiState, id: String): String =
-    if (id == SecondPocket.DESTINATION_ID) "비상금" else uiState.spaces.firstOrNull { it.id == id }?.shortLabel().orEmpty()
+    if (id == SecondPocket.DESTINATION_ID) "내 비상금" else uiState.spaces.firstOrNull { it.id == id }?.shortLabel().orEmpty()
 
 /** 비상금은 넣기·꺼내기뿐이라 이체/제외를 고를 수 없음 */
 private fun typeOptions(destinationId: String): List<TransactionType> =
@@ -1156,9 +1160,9 @@ private fun PendingTransactionEntity.effectiveType(): TransactionType =
 private fun PocketDestinationNote(type: TransactionType) {
     Text(
         text = if (type == TransactionType.INCOME) {
-            "비상금 잔액이 늘고, 예산에는 영향이 없어요."
+            "내 비상금 잔액이 늘고, 예산에는 영향이 없어요."
         } else {
-            "비상금 잔액에서 빠지고, 예산에는 영향이 없어요."
+            "내 비상금 잔액에서 빠지고, 예산에는 영향이 없어요."
         },
         fontSize = 12.sp,
         color = IosSystemGray
@@ -1166,8 +1170,8 @@ private fun PocketDestinationNote(type: TransactionType) {
 }
 
 /**
- * 분류 고르기. 고정비 항목을 정해둔 공통 생활비의 지출이면 먼저 `생활비 | 고정비`를 고름
- * - 고정비로 저장하면 생활비 예산에서 빠지지 않고 고정비 합계에만 더해짐
+ * 분류 고르기. 공통 생활비의 지출이면 먼저 `생활비 | 고정비 | 비상금`을 고름 (고정비 항목이나 공용 비상금을 쓰고 있을 때만)
+ * - 고정비·비상금으로 저장하면 생활비 예산에서 빠지지 않고 각각의 합계에 더해짐
  */
 @Composable
 private fun CategoryFields(
@@ -1178,12 +1182,22 @@ private fun CategoryFields(
     onCategorySelected: (categoryId: Long, subCategoryId: Long?) -> Unit
 ) {
     val fixedIds = spaceCategories.fixedCostCategoryIds()
-    val (fixedCategories, livingCategories) = spaceCategories.partition { it.id in fixedIds }
-    val hasFixedItems = type == TransactionType.EXPENSE && fixedCategories.any { it.parentId != null }
-    val isFixed = hasFixedItems && selectedCategoryId in fixedIds
+    val pocketRootId = spaceCategories.sharedPocketCategories().rootId
+    val fixedCategories = spaceCategories.filter { it.id in fixedIds }
+    val livingCategories = spaceCategories.filter { it.id !in fixedIds && !it.isSharedPocketRoot() && !it.isSharedPocketMove() }
+    val kinds = if (type != TransactionType.EXPENSE) emptyList() else listOfNotNull(
+        SpendArea.LIVING,
+        SpendArea.FIXED.takeIf { fixedCategories.any { it.parentId != null } },
+        SpendArea.POCKET.takeIf { pocketRootId != null }
+    )
+    val kind = when {
+        SpendArea.POCKET in kinds && selectedCategoryId == pocketRootId -> SpendArea.POCKET
+        SpendArea.FIXED in kinds && selectedCategoryId in fixedIds -> SpendArea.FIXED
+        else -> SpendArea.LIVING
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (hasFixedItems) {
+        if (kinds.size > 1) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1199,36 +1213,44 @@ private fun CategoryFields(
                         .padding(end = 12.dp)
                 )
                 IosSegmentedControl(
-                    items = listOf(false, true),
-                    selectedItem = isFixed,
-                    onItemSelected = { fixed ->
-                        if (fixed != isFixed) {
-                            val item = fixedCategories.first { it.parentId != null }
-                            val (catId, subId) = if (fixed) item.parentId to item.id else {
-                                CategoryDefaults.pick(livingCategories, type, null, null)
+                    items = kinds,
+                    selectedItem = kind,
+                    onItemSelected = { next ->
+                        if (next != kind) {
+                            val (catId, subId) = when (next) {
+                                SpendArea.LIVING -> CategoryDefaults.pick(livingCategories, type, null, null)
+                                SpendArea.FIXED -> fixedCategories.first { it.parentId != null }.let { it.parentId to it.id }
+                                SpendArea.POCKET -> pocketRootId to null
                             }
                             if (catId != null) onCategorySelected(catId, subId)
                         }
                     },
-                    labelProvider = { if (it) "고정비" else "생활비" },
+                    labelProvider = { it.label },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
-        IosCategorySelectorField(
-            spaceCategories = when {
-                !hasFixedItems -> spaceCategories
-                isFixed -> fixedCategories
-                else -> livingCategories
-            },
-            selectedCategoryId = selectedCategoryId,
-            selectedSubCategoryId = selectedSubCategoryId,
-            onCategorySelected = onCategorySelected,
-            label = if (isFixed) "항목" else "분류"
-        )
-        if (isFixed) {
+        // 공용 비상금은 나눌 분류가 없음
+        if (kind != SpendArea.POCKET) {
+            IosCategorySelectorField(
+                spaceCategories = when {
+                    kinds.size <= 1 -> spaceCategories
+                    kind == SpendArea.FIXED -> fixedCategories
+                    else -> livingCategories
+                },
+                selectedCategoryId = selectedCategoryId,
+                selectedSubCategoryId = selectedSubCategoryId,
+                onCategorySelected = onCategorySelected,
+                label = if (kind == SpendArea.FIXED) "항목" else "분류"
+            )
+        }
+        if (kind != SpendArea.LIVING) {
             Text(
-                text = "고정비 합계에만 더해지고, 생활비 예산에서는 빠지지 않아요.",
+                text = if (kind == SpendArea.FIXED) {
+                    "고정비 합계에만 더해지고, 생활비 예산에서는 빠지지 않아요."
+                } else {
+                    "공용 비상금 잔액에서 빠지고, 생활비 예산에는 영향이 없어요."
+                },
                 fontSize = 12.sp,
                 color = IosSystemGray
             )

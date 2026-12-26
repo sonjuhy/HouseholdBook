@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -38,7 +39,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.budget.householdbook.core.common.CurrencyAndDateFormatter
+import com.budget.householdbook.domain.model.CategoryAmount
 import com.budget.householdbook.domain.model.MonthAmount
+import com.budget.householdbook.domain.model.SpendArea
 import com.budget.householdbook.ui.theme.IosSystemGray
 import com.budget.householdbook.ui.theme.LocalIsDarkTheme
 import java.util.Locale
@@ -63,6 +66,35 @@ private val SliceColorsDark = listOf(
 @Composable
 internal fun sliceColor(index: Int): Color =
     (if (LocalIsDarkTheme.current) SliceColorsDark else SliceColorsLight).getOrElse(index) { IosSystemGray }
+
+/** 영역의 색. 홈 합계 카드와 같음 */
+@Composable
+internal fun areaColor(area: SpendArea): Color = sliceColor(area.ordinal)
+
+/**
+ * 분류마다 그래프 색 ([categories]와 같은 순서)
+ * - 공통 생활비의 지출은 영역 색을 따르고, 같은 영역의 분류는 금액이 큰 순서로 옅어짐
+ * - 영역을 나누지 않으면 (용돈, 수입) 금액이 큰 순서의 색
+ */
+@Composable
+internal fun categoryColors(categories: List<CategoryAmount>): List<Color> {
+    val surface = MaterialTheme.colorScheme.surface
+    if (categories.all { it.area == null }) return categories.indices.map { sliceColor(it) }
+    val seen = mutableMapOf<SpendArea, Int>()
+    return categories.mapIndexed { index, category ->
+        val area = category.area
+        if (area == null || index >= DONUT_MAX_SLICES) return@mapIndexed IosSystemGray
+        val rank = seen.getOrElse(area) { 0 }
+        seen[area] = rank + 1
+        lerp(areaColor(area), surface, AreaTints.getOrElse(rank) { AreaTints.last() })
+    }
+}
+
+/** 같은 영역의 두 번째 분류부터 바탕색을 섞는 정도 */
+private val AreaTints = listOf(0f, 0.36f, 0.56f, 0.7f, 0.8f)
+
+/** 쌓은 막대의 한 층. [amounts]는 달과 같은 순서 */
+internal data class BarLayer(val label: String, val color: Color, val amounts: List<Long>)
 
 internal data class DonutSlice(val label: String, val amount: Long, val color: Color)
 
@@ -129,7 +161,9 @@ internal fun MonthlyBars(
     amounts: List<Long>,
     onMonthClick: (monthOffset: Int) -> Unit,
     modifier: Modifier = Modifier,
-    barColor: Color = sliceColor(0)
+    barColor: Color = sliceColor(0),
+    /** 있으면 한 가지 색 대신 아래부터 쌓아서 그림 (합은 [amounts]와 같아야 함) */
+    layers: List<BarLayer> = emptyList()
 ) {
     val max = (amounts.maxOrNull() ?: 0L).coerceAtLeast(1L)
     val scrollable = months.size > MAX_FIXED_BARS
@@ -150,6 +184,8 @@ internal fun MonthlyBars(
             val amount = amounts.getOrElse(index) { 0L }
             val monthName = "${month.startDate.monthValue}월"
             val description = "${month.startDate.year}년 $monthName ${CurrencyAndDateFormatter.formatWon(amount)}" +
+                layers.filter { it.amounts.getOrElse(index) { 0L } > 0L }
+                    .joinToString("") { ", ${it.label} ${CurrencyAndDateFormatter.formatWon(it.amounts[index])}" } +
                 if (month.isInProgress) ", 진행 중" else ""
             Column(
                 modifier = Modifier
@@ -169,20 +205,33 @@ internal fun MonthlyBars(
             ) {
                 Text(text = compactWon(amount), fontSize = 12.sp, maxLines = 1, softWrap = false)
                 Spacer(modifier = Modifier.height(3.dp))
-                Box(
+                val parts = layers.filter { it.amounts.getOrElse(index) { 0L } > 0L }
+                Column(
                     modifier = Modifier
                         .widthIn(max = 40.dp)
                         .fillMaxWidth(0.72f)
                         .height(if (amount > 0L) (amount.toDouble() / max * 110.0).coerceAtLeast(2.0).dp else 1.dp)
                         .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                        .background(
-                            when {
-                                amount <= 0L -> MaterialTheme.colorScheme.outlineVariant
-                                month.isInProgress -> barColor.copy(alpha = 0.45f)
-                                else -> barColor
-                            }
+                        .then(
+                            if (parts.isNotEmpty()) Modifier else Modifier.background(
+                                when {
+                                    amount <= 0L -> MaterialTheme.colorScheme.outlineVariant
+                                    month.isInProgress -> barColor.copy(alpha = 0.45f)
+                                    else -> barColor
+                                }
+                            )
                         )
-                )
+                ) {
+                    parts.asReversed().forEachIndexed { position, layer ->
+                        if (position > 0) Spacer(modifier = Modifier.height(1.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(layer.amounts[index].toFloat())
+                                .background(if (month.isInProgress) layer.color.copy(alpha = 0.45f) else layer.color)
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (spansYears) "${month.startDate.year % 100}.${month.startDate.monthValue}" else monthName,

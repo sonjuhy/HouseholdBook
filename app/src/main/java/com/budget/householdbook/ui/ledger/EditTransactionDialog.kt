@@ -40,6 +40,7 @@ import com.budget.householdbook.data.local.entity.CategoryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.CategoryDefaults
 import com.budget.householdbook.domain.model.TransactionType
+import com.budget.householdbook.domain.model.sharedPocketCategories
 import com.budget.householdbook.ui.theme.IosSystemGray
 import java.time.Instant
 import java.time.LocalDate
@@ -85,6 +86,8 @@ fun EditTransactionDialog(
     var showDatePicker by remember { mutableStateOf(false) }
 
     val amount = amountText.toLongOrNull() ?: 0L
+    // 공용 비상금에 넣거나 생활비로 옮긴 기록: 방식(유형·분류)은 홈 > 비상금에서만 바꿈
+    val pocketMove = remember(tx, spaceCategories) { spaceCategories.sharedPocketCategories().moveOf(tx) }
     val canSave = title.isNotBlank() && amount > 0
     val localDate = Instant.ofEpochMilli(dateMillis).atZone(zoneId).toLocalDate()
 
@@ -115,7 +118,14 @@ fun EditTransactionDialog(
                         color = IosSystemGray
                     )
                 }
-                IosSegmentedControl(
+                if (pocketMove != null) {
+                    Text(
+                        text = "공용 비상금 › ${pocketMove.categoryName}\n어디에서 넣고 옮겼는지는 홈 > 생활비 > 비상금에서 바꿀 수 있어요.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = IosSystemGray
+                    )
+                } else IosSegmentedControl(
                     items = TransactionType.entries,
                     selectedItem = type,
                     onItemSelected = { next ->
@@ -169,7 +179,7 @@ fun EditTransactionDialog(
                         .fillMaxWidth()
                         .clickable { showDatePicker = true }
                 )
-                IosCategorySelectorField(
+                if (pocketMove == null) IosCategorySelectorField(
                     spaceCategories = spaceCategories,
                     selectedCategoryId = categoryId,
                     selectedSubCategoryId = subCategoryId,

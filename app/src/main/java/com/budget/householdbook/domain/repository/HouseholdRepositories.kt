@@ -88,6 +88,8 @@ interface PendingQueueRepository {
 /** 확정 거래 내역 */
 interface TransactionRepository {
     fun observeTransactionsInPeriod(spaceId: String, startMillis: Long, endExclusiveMillis: Long): Flow<List<TransactionEntity>>
+    /** 한 대분류의 거래 전체 (기간과 상관없이) */
+    fun observeTransactionsInCategory(spaceId: String, categoryId: Long): Flow<List<TransactionEntity>>
     suspend fun getById(transactionId: Long): TransactionEntity?
     suspend fun getByRemoteId(remoteId: String): TransactionEntity?
     /** 자동 취소 매칭 후보: 같은 금액의 최근 미취소 거래 */

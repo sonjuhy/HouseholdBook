@@ -146,6 +146,18 @@ interface TransactionDao {
         endExclusiveMillis: Long
     ): Flow<List<TransactionEntity>>
 
+    /** 한 대분류의 거래 전체 (기간과 상관없이 잔액을 셀 때) */
+    @Query(
+        """
+        SELECT * FROM transactions 
+        WHERE spaceId = :spaceId 
+          AND categoryId = :categoryId
+          AND syncStatus != 'PENDING_DELETE'
+        ORDER BY transactionDate DESC, id DESC
+        """
+    )
+    fun observeTransactionsInCategory(spaceId: String, categoryId: Long): Flow<List<TransactionEntity>>
+
     @Query(
         """
         SELECT * FROM transactions 

@@ -18,12 +18,13 @@ object CategoryDefaults {
         val parents = spaceCategories.filter { it.parentId == null }
         val wantedType = if (type == TransactionType.INCOME) TransactionType.INCOME else TransactionType.EXPENSE
 
+        // 공용 비상금은 직접 골랐을 때만 (다른 분류가 있으면 저절로 고르지 않음)
         val parent = parents.firstOrNull { it.id == preferredCategoryId }
-            ?: parents.firstOrNull { it.transactionType == wantedType }
+            ?: parents.firstOrNull { it.transactionType == wantedType && !it.isSharedPocketRoot() }
             ?: parents.firstOrNull()
             ?: return null to null
 
-        val subs = spaceCategories.filter { it.parentId == parent.id }
+        val subs = spaceCategories.filter { it.parentId == parent.id && !it.isSharedPocketMove() }
         val sub = subs.firstOrNull { it.id == preferredSubCategoryId }
             ?: if (parent.id == preferredCategoryId && preferredSubCategoryId == null) null else subs.firstOrNull()
         return parent.id to sub?.id

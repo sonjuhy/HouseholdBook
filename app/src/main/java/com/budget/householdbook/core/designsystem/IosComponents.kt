@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.budget.householdbook.data.local.entity.CategoryEntity
+import com.budget.householdbook.domain.model.isSharedPocketMove
 import com.budget.householdbook.ui.theme.IosSegmentedThumbDark
 import com.budget.householdbook.ui.theme.IosSystemGray
 import com.budget.householdbook.ui.theme.LocalIsDarkTheme
@@ -283,7 +284,9 @@ fun IosPillChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = MaterialTheme.colorScheme.primary
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    /** 그래프의 색과 짝을 보여줄 때 */
+    dotColor: Color? = null
 ) {
     val bgColor = if (selected) {
         activeColor.copy(alpha = 0.15f)
@@ -292,14 +295,24 @@ fun IosPillChip(
     }
     val textColor = if (selected) activeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
 
-    Box(
+    Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(bgColor)
             .clickable { onClick() }
             .padding(horizontal = 11.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        if (dotColor != null) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(dotColor)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+        }
         Text(
             text = label,
             fontSize = 12.sp,
@@ -404,7 +417,8 @@ fun IosCategorySelectorField(
             mutableLongStateOf(currentParent?.id ?: parentCategories.first().id)
         }
         val activeSubs = remember(spaceCategories, activeParentId) {
-            spaceCategories.filter { it.parentId == activeParentId }
+            // 공용 비상금의 넣기·옮기기는 홈에서만 기록함
+            spaceCategories.filter { it.parentId == activeParentId && !it.isSharedPocketMove() }
         }
 
         ModalBottomSheet(

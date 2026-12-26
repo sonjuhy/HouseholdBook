@@ -101,6 +101,7 @@ import com.budget.householdbook.domain.usecase.ObserveHouseholdOverviewUseCase
 import com.budget.householdbook.domain.usecase.PendingQueueUseCases
 import com.budget.householdbook.domain.usecase.PocketUseCases
 import com.budget.householdbook.domain.usecase.SavePocketEntryUseCase
+import com.budget.householdbook.domain.usecase.SaveSharedPocketEntryUseCase
 import com.budget.householdbook.domain.usecase.DeletePocketEntryUseCase
 import com.budget.householdbook.domain.usecase.CalculateLedgerAnalysisUseCase
 import com.budget.householdbook.domain.usecase.ObserveLedgerAnalysisUseCase
@@ -260,6 +261,7 @@ val useCaseModule = module {
     // 비상금 · 분석
     factoryOf(::SavePocketEntryUseCase)
     factoryOf(::DeletePocketEntryUseCase)
+    factoryOf(::SaveSharedPocketEntryUseCase)
     factoryOf(::CalculateLedgerAnalysisUseCase)
     factoryOf(::ObserveLedgerAnalysisUseCase)
 

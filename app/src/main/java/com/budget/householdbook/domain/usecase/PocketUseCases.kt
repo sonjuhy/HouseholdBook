@@ -54,7 +54,7 @@ class DeletePocketEntryUseCase(private val pocketRepository: PocketRepository) {
     suspend operator fun invoke(id: Long) = pocketRepository.delete(id)
 }
 
-/** [period] 동안 [space] 장부에서 비상금으로 옮긴 금액. 비상금은 개인 용돈과만 오가므로 공통 생활비는 항상 0 */
+/** [period] 동안 [space] 장부에서 내 비상금으로 옮긴 금액. 내 비상금은 개인 용돈과만 오가므로 공통 생활비는 항상 0 */
 internal fun List<PocketEntryEntity>.movedToPocketFrom(space: LedgerSpaceEntity, period: BillingPeriod): Long =
     if (space.type != SpaceType.PERSONAL) 0L
     else filter { it.occurredAt >= period.startMillis && it.occurredAt < period.endExclusiveMillis }.movedFromPersonal()

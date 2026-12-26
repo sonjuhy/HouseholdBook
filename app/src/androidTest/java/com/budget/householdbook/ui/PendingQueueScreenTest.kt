@@ -187,14 +187,14 @@ class PendingQueueScreenTest {
         )
         val calls = setScreen(state(pocketItem, pending(9, "신한카드 올리브영", 33_000, QueueKind.CANCEL_UNMATCHED, TransactionType.TRANSFER)))
 
-        composeRule.onNodeWithText("공용 1건 · 개인 0건 · 비상금 1건").assertExists()
-        composeRule.onNodeWithText("비상금에 저장").performScrollTo().performClick()
+        composeRule.onNodeWithText("공용 1건 · 개인 0건 · 내 비상금 1건").assertExists()
+        composeRule.onNodeWithText("내 비상금에 저장").performScrollTo().performClick()
         assertEquals(SecondPocket.DESTINATION_ID, calls.quickApproveSpace)
 
         calls.quickApproveSpace = null
         composeRule.onNode(androidx.compose.ui.test.hasScrollToIndexAction())
-            .performScrollToNode(androidx.compose.ui.test.hasText("비상금에 환불로 넣기", substring = true))
-        composeRule.onNodeWithText("비상금에 환불로 넣기", substring = true).performClick()
+            .performScrollToNode(androidx.compose.ui.test.hasText("내 비상금에 환불로 넣기", substring = true))
+        composeRule.onNodeWithText("내 비상금에 환불로 넣기", substring = true).performClick()
         assertEquals(SecondPocket.DESTINATION_ID, calls.quickApproveSpace)
     }
 

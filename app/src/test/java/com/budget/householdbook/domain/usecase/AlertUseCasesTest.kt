@@ -54,7 +54,7 @@ class AlertUseCasesTest {
     private val notifier = FakeAppNotifier()
     private val alertState = FakeAlertStateRepository()
 
-    private val approve = ApprovePendingItemUseCase(ImmediateTransactionRunner(), pending, transactions, spaces, rules, settings, sync, pocket)
+    private val approve = ApprovePendingItemUseCase(ImmediateTransactionRunner(), pending, transactions, spaces, rules, settings, sync, pocket, categories)
     private val quickSave = QuickSavePendingUseCase(pending, categories, rules, approve)
 
     private fun pendingItem(

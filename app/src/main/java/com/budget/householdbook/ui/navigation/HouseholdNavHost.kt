@@ -67,7 +67,11 @@ fun HouseholdNavHost(
                     viewModel.updateSpaceBudgetAndStartDay(uiState.currentSpace.id, target, day)
                 },
                 onSaveFixedCostItem = { id, name, emoji, names -> viewModel.saveFixedCostItem(id, name, emoji, names) },
-                onDeleteFixedCostItem = { viewModel.deleteFixedCostItem(it) }
+                onDeleteFixedCostItem = { viewModel.deleteFixedCostItem(it) },
+                onSaveSharedPocketEntry = {
+                    viewModel.saveSharedPocketEntry(it.id, it.direction, it.amount, it.linkedToPersonal, it.title, it.occurredAt)
+                },
+                onDeleteSharedPocketEntry = { viewModel.deleteTransaction(it) }
             )
         }
 

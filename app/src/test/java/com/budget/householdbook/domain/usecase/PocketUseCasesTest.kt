@@ -94,7 +94,7 @@ class PocketUseCasesTest {
         assertEquals(20_000L, entries.movedToPocketFrom(personalSpace, period))
         assertEquals(0L, entries.movedToPocketFrom(sharedSpace, period))
 
-        val budget = CalculateBudgetSummaryUseCase()(personalSpace, period, listOf(expense(1, 40_000)), emptyList(), movedToPocket = 20_000)
+        val budget = CalculateBudgetSummaryUseCase()(personalSpace, period, listOf(expense(1, 40_000)), emptyList(), movedToPersonalPocket = 20_000)
         assertEquals(80_000L, budget.availableBudgetAmount)
         assertEquals(40_000L, budget.remainingBudgetAmount)
         // 옮긴 돈은 지출이 아님
@@ -123,7 +123,7 @@ class PocketUseCasesTest {
 
     @Test
     fun `대기내역에서 비상금으로 저장하면 장부에 남지 않고 잔액만 바뀐다`() = runTest {
-        val approve = ApprovePendingItemUseCase(ImmediateTransactionRunner(), pending, transactions, spaces, rules, settings, sync, pocket)
+        val approve = ApprovePendingItemUseCase(ImmediateTransactionRunner(), pending, transactions, spaces, rules, settings, sync, pocket, categories)
         fun item(id: Long, kind: QueueKind = QueueKind.NORMAL, type: TransactionType = TransactionType.EXPENSE) = PendingTransactionEntity(
             id = id, sourceType = IngestionSource.APP_NOTIFICATION, sourceAppName = "KB Pay", rawText = "안과",
             parsedAmount = 42_000, parsedType = type, parsedMerchant = "안과", occurredAt = millis(today), queueKind = kind,

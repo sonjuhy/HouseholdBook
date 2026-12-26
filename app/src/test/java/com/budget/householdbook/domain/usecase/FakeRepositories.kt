@@ -197,6 +197,10 @@ class FakeTransactionRepository(transactions: List<TransactionEntity> = emptyLis
                 it.syncStatus != SyncStatus.PENDING_DELETE
         }
     }
+    override fun observeTransactionsInCategory(spaceId: String, categoryId: Long) = state.map { list ->
+        list.filter { it.spaceId == spaceId && it.categoryId == categoryId && it.syncStatus != SyncStatus.PENDING_DELETE }
+            .sortedWith(compareByDescending<TransactionEntity> { it.transactionDate }.thenByDescending { it.id })
+    }
     override suspend fun getById(transactionId: Long) = state.value.firstOrNull { it.id == transactionId }
     override suspend fun getByRemoteId(remoteId: String) = state.value.firstOrNull { it.remoteId == remoteId }
     override suspend fun findCancelCandidatesByAmount(amount: Long, sinceMillis: Long) =

@@ -16,13 +16,19 @@ import com.budget.householdbook.core.database.AppDatabase
 import com.budget.householdbook.data.local.entity.CategoryEntity
 import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.PendingTransactionEntity
+import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.domain.model.FixedCost
 import com.budget.householdbook.domain.model.FixedCostItem
 import com.budget.householdbook.domain.model.FixedCostSummary
 import com.budget.householdbook.domain.model.IngestionSource
+import com.budget.householdbook.domain.model.PocketDirection
+import com.budget.householdbook.domain.model.SharedPocket
+import com.budget.householdbook.domain.model.SharedPocketEntry
+import com.budget.householdbook.domain.model.SharedPocketSummary
 import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.ui.dashboard.DashboardScreen
+import com.budget.householdbook.ui.pocket.PocketEdit
 import com.budget.householdbook.ui.queue.PendingQueueScreen
 import com.budget.householdbook.ui.theme.HouseholdBookTheme
 import org.junit.Assert.assertEquals
@@ -61,6 +67,7 @@ class FixedCostHomeTest {
         )
     )
     private var saved: List<Any?>? = null
+    private var pocketSaved: PocketEdit? = null
 
     private fun setHome(state: HouseholdUiState) = composeRule.setContent {
         HouseholdBookTheme {
@@ -69,7 +76,9 @@ class FixedCostHomeTest {
                 onNavigateToQueue = {}, onNavigateToMealSaver = {}, onChangeMonthOffset = {}, onRecordQuickMeal = {},
                 onRecordCustomMeal = { _, _ -> }, onUpdateBudgetAndDay = { _, _ -> },
                 onSaveFixedCostItem = { id, name, emoji, names -> saved = listOf(id, name, emoji, names) },
-                onDeleteFixedCostItem = {}
+                onDeleteFixedCostItem = {},
+                onSaveSharedPocketEntry = { pocketSaved = it },
+                onDeleteSharedPocketEntry = {}
             )
         }
     }
@@ -143,5 +152,67 @@ class FixedCostHomeTest {
         composeRule.onAllNodesWithText("고정비").onFirst().performClick()
         composeRule.waitForIdle()
         assertEquals(20L to 21L, classification)
+    }
+
+    @Test
+    fun 비상금을_누르면_잔액과_이번_달_쓴_돈이_보이고_생활비에서_넣을_수_있다() {
+        setHome(
+            home.copy(
+                pocketSpentAmount = 42_000,
+                sharedPocket = SharedPocketSummary(
+                    balance = 258_000, depositedInPeriod = 300_000, spentInPeriod = 42_000,
+                    entries = listOf(
+                        SharedPocketEntry(
+                            PocketEntryEntity(id = 9, direction = PocketDirection.WITHDRAW, amount = 42_000, title = "안과", occurredAt = 1_790_000_000_000L),
+                            authorName = "엄마"
+                        )
+                    )
+                )
+            )
+        )
+        // 합계에는 비상금으로 쓴 돈도 더해짐
+        composeRule.onNodeWithText("1,205,900원").assertExists()
+        composeRule.onAllNodesWithText("비상금").onLast().performClick()
+
+        composeRule.onNodeWithText("남은 예산").assertDoesNotExist()
+        scrollTo("공용 비상금 잔액")
+        composeRule.onNodeWithText("258,000원").assertExists()
+        composeRule.onNodeWithText("이번 달 넣은 돈").assertExists()
+        composeRule.onNodeWithText("안과").assertExists()
+        composeRule.onNode(hasText("바로 씀 · 엄마", substring = true)).assertExists()
+
+        composeRule.onNodeWithText("넣기").performClick()
+        composeRule.onNodeWithText("생활비에서").assertExists()
+        composeRule.onNodeWithText("금액 (원)").performTextInput("50000")
+        composeRule.onNodeWithText("저장").performClick()
+        assertEquals(Triple(PocketDirection.DEPOSIT, 50_000L, true), pocketSaved?.let { Triple(it.direction, it.amount, it.linkedToPersonal) })
+    }
+
+    @Test
+    fun 대기내역에서_비상금을_고르면_분류_없이_비상금으로_바뀐다() {
+        var classification: Pair<Long?, Long?>? = null
+        val pocketRoot = CategoryEntity(id = 30, spaceId = shared.id, name = SharedPocket.ROOT_NAME, sortOrder = 10, remoteId = SharedPocket.ROOT_REMOTE_ID)
+        val item = PendingTransactionEntity(
+            id = 6, sourceType = IngestionSource.APP_NOTIFICATION, sourceAppName = "신한카드", rawText = "안과 42,000원",
+            parsedAmount = 42_000, parsedType = TransactionType.EXPENSE, parsedMerchant = "안과", occurredAt = 1_790_000_000_000L,
+            suggestedSpaceId = shared.id, suggestedCategoryId = 1, suggestedSubCategoryId = 2, dedupHash = "h6"
+        )
+        composeRule.setContent {
+            HouseholdBookTheme {
+                PendingQueueScreen(
+                    uiState = home.copy(allCategories = listOf(food, grocery, pocketRoot), pendingQueue = listOf(item)),
+                    onApproveSingle = { _, _, _, _, _, _, _, _ -> }, onApproveSplit = { _, _, _ -> }, onApplyMatchedCancel = {},
+                    onLoadCancelCandidates = { _, _ -> }, onLinkCancelTarget = { _, _ -> }, onDismissItem = { _, _, _ -> },
+                    onUpdateClassification = { _, _, _, catId, subId -> classification = catId to subId },
+                    onApproveAll = {}, onSimulateNotification = {}, onRunKbQuickInquiryBeta = {}
+                )
+            }
+        }
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("종류"))
+        // 고정비 항목이 없으면 고정비는 고를 수 없음
+        composeRule.onNodeWithText("고정비").assertDoesNotExist()
+        composeRule.onAllNodesWithText("비상금").onFirst().performClick()
+        composeRule.waitForIdle()
+        assertEquals(30L to null, classification)
     }
 }

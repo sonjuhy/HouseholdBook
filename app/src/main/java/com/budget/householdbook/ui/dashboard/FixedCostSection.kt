@@ -61,13 +61,16 @@ import com.budget.householdbook.ui.theme.ExpenseCoral
 import com.budget.householdbook.ui.theme.IosSystemGray
 
 /** 공통 생활비 홈의 아래쪽 내용 */
-internal enum class SharedHomeTab(val label: String) { LIVING("생활비"), FIXED("고정비") }
+internal enum class SharedHomeTab(val label: String) { LIVING("생활비"), FIXED("고정비"), POCKET("비상금") }
 
 @Composable
 private fun livingColor(): Color = sliceColor(0)
 
 @Composable
 private fun fixedCostColor(): Color = sliceColor(1)
+
+@Composable
+private fun pocketColor(): Color = sliceColor(2)
 
 /** 정산 주기를 한 달씩 옮기는 줄: ‹ 2026년 12월 (12.1 ~ 12.31) › + 정산 기준일·남은 날 */
 @Composable
@@ -112,7 +115,7 @@ internal fun PeriodStepper(period: BillingPeriod, billingStartDay: Int, onChange
     }
 }
 
-/** 생활비 + 고정비를 더한 이번 주기 지출. 아래에서 어느 쪽을 보든 그대로 있음 */
+/** 생활비 + 고정비 + 공용 비상금으로 쓴 이번 주기 지출. 아래에서 어느 쪽을 보든 그대로 있음 */
 @Composable
 internal fun SharedTotalCard(
     period: BillingPeriod,
@@ -120,8 +123,15 @@ internal fun SharedTotalCard(
     billingStartDay: Int,
     livingAmount: Long,
     fixedAmount: Long,
+    pocketAmount: Long,
     onChangeMonthOffset: (Int) -> Unit
 ) {
+    val parts = listOf(
+        Triple(SharedHomeTab.LIVING, livingAmount, livingColor()),
+        Triple(SharedHomeTab.FIXED, fixedAmount, fixedCostColor()),
+        Triple(SharedHomeTab.POCKET, pocketAmount, pocketColor())
+    )
+    val total = parts.sumOf { it.second }
     IosInsetGroupedCard(contentPadding = PaddingValues(18.dp)) {
         PeriodStepper(period, billingStartDay, onChangeMonthOffset)
         Spacer(modifier = Modifier.height(10.dp))
@@ -135,7 +145,7 @@ internal fun SharedTotalCard(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = CurrencyAndDateFormatter.formatWon(livingAmount + fixedAmount),
+            text = CurrencyAndDateFormatter.formatWon(total),
             fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -149,20 +159,23 @@ internal fun SharedTotalCard(
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             val shape = RoundedCornerShape(4.dp)
-            if (livingAmount + fixedAmount <= 0L) {
+            if (total <= 0L) {
                 Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(MaterialTheme.colorScheme.surfaceVariant))
             }
-            if (livingAmount > 0L) {
-                Box(Modifier.weight(livingAmount.toFloat()).fillMaxHeight().clip(shape).background(livingColor()))
-            }
-            if (fixedAmount > 0L) {
-                Box(Modifier.weight(fixedAmount.toFloat()).fillMaxHeight().clip(shape).background(fixedCostColor()))
+            parts.filter { it.second > 0L }.forEach { (_, amount, color) ->
+                Box(Modifier.weight(amount.toFloat()).fillMaxHeight().clip(shape).background(color))
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TotalLegend(SharedHomeTab.LIVING.label, livingAmount, livingColor(), Alignment.Start)
-            TotalLegend(SharedHomeTab.FIXED.label, fixedAmount, fixedCostColor(), Alignment.End)
+            parts.forEachIndexed { index, (tab, amount, color) ->
+                val alignment = when (index) {
+                    0 -> Alignment.Start
+                    parts.lastIndex -> Alignment.End
+                    else -> Alignment.CenterHorizontally
+                }
+                TotalLegend(tab.label, amount, color, alignment)
+            }
         }
     }
 }

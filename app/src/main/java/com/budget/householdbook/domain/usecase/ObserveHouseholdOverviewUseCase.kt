@@ -2,6 +2,7 @@ package com.budget.householdbook.domain.usecase
 
 import com.budget.householdbook.core.common.BillingCycleCalculator
 import com.budget.householdbook.core.common.BillingPeriod
+import com.budget.householdbook.core.database.AppDatabase
 import com.budget.householdbook.core.datastore.AppUserSettings
 import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.data.local.entity.MealSavingLogEntity
@@ -10,8 +11,10 @@ import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.FALLBACK_SHARED_SPACE
 import com.budget.householdbook.domain.model.FixedCost
 import com.budget.householdbook.domain.model.HouseholdOverview
+import com.budget.householdbook.domain.model.SharedPocketSummary
 import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.domain.model.groupedForSpace
+import com.budget.householdbook.domain.model.sharedPocketCategories
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.KbQuickInquiryRepository
@@ -25,8 +28,10 @@ import com.budget.householdbook.domain.repository.TransactionRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /**
  * 현재 선택된 공간과 정산 주기(기준일 + 월 이동)에 맞춰 화면 전체 데이터를 구독합니다.
@@ -120,9 +125,19 @@ class ObserveHouseholdOverviewUseCase(
             }
         }
 
+        val categoriesFlow = categoryRepository.observeAllActiveCategories()
+        // 공용 비상금 잔액은 달과 상관없이 전체 기록으로 셈
+        val sharedPocketFlow = categoriesFlow
+            .map { it.sharedPocketCategories().rootId }
+            .distinctUntilChanged()
+            .flatMapLatest { rootId ->
+                if (rootId == null) flowOf(emptyList())
+                else transactionRepository.observeTransactionsInCategory(AppDatabase.SPACE_ID_SHARED, rootId)
+            }
+
         return combine(
             periodDataFlow,
-            categoryRepository.observeAllActiveCategories(),
+            combine(categoriesFlow, sharedPocketFlow) { categories, pocketTxs -> categories to pocketTxs },
             pendingQueueRepository.observePendingQueue(),
             combine(ruleRepository.observeIgnoredKeywords(), ruleRepository.observeMerchantRules()) { ignored, merchants ->
                 ignored to merchants
@@ -130,7 +145,7 @@ class ObserveHouseholdOverviewUseCase(
             combine(kbRepository.credentialsFlow, sharedSyncRepository.syncStatusMessage) { creds, syncMsg ->
                 creds to syncMsg
             }
-        ) { data, allCategories, pendingQueue, (ignoredKeywords, merchantRules), (kbCreds, syncMsg) ->
+        ) { data, (allCategories, sharedPocketTxs), pendingQueue, (ignoredKeywords, merchantRules), (kbCreds, syncMsg) ->
             val (ctx, txs, meals, pocket) = data
             val groupsBySpace = ctx.spaces.associate { space -> space.id to allCategories.groupedForSpace(space.id) }
 
@@ -155,7 +170,7 @@ class ObserveHouseholdOverviewUseCase(
                     period = ctx.period,
                     transactions = txs,
                     allCategories = allCategories,
-                    movedToPocket = pocket.movedToPocketFrom(ctx.currentSpace, ctx.period)
+                    movedToPersonalPocket = pocket.movedToPocketFrom(ctx.currentSpace, ctx.period)
                 ),
                 fixedCost = calculateFixedCost(
                     periods = data.fixedCostPeriods,
@@ -164,6 +179,11 @@ class ObserveHouseholdOverviewUseCase(
                     categories = allCategories,
                     merchantRules = merchantRules
                 ),
+                sharedPocket = if (ctx.currentSpace.type == SpaceType.SHARED) {
+                    summarizeSharedPocket(sharedPocketTxs, allCategories, ctx.period)
+                } else {
+                    SharedPocketSummary()
+                },
                 pocketEntries = pocket,
                 totalMealCount = meals.sumOf { it.count },
                 totalMealSavedAmount = meals.sumOf { it.savedAmount }

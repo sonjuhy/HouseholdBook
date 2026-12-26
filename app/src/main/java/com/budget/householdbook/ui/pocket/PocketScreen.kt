@@ -70,6 +70,23 @@ data class PocketEdit(
     val occurredAt: Long
 )
 
+/**
+ * 비상금 종류마다 다른 문구
+ * - PERSONAL: 내 비상금 ↔ 내 용돈 (이 휴대폰에만)
+ * - SHARED: 공용 비상금 ↔ 생활비 (함께 쓰는 사람도 봄)
+ */
+enum class PocketWording(
+    val depositTitle: String,
+    val withdrawTitle: String,
+    val linkedDeposit: String,
+    val plainDeposit: String,
+    val linkedWithdraw: String,
+    val ledgerName: String
+) {
+    PERSONAL("비상금 넣기", "비상금 꺼내기", "내 용돈에서", "장부와 상관없이", "내 용돈으로", "내 용돈"),
+    SHARED("공용 비상금에 넣기", "공용 비상금 꺼내 쓰기", "생활비에서", "따로 넣기", "생활비로 옮김", "생활비")
+}
+
 private val EntryDateFormatter = DateTimeFormatter.ofPattern("yyyy년 M월 d일", Locale.KOREA)
 
 /** 홈 상단에서 '비상금'을 골랐을 때: 잔액 + 넣기·꺼내기 + 전체 기록 */
@@ -95,7 +112,7 @@ fun PocketScreen(
         item {
             IosInsetGroupedCard(contentPadding = PaddingValues(18.dp)) {
                 Text(
-                    text = "비상금 잔액",
+                    text = "내 비상금 잔액",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = IosSystemGray
@@ -224,17 +241,20 @@ private fun PocketEntryEntity.displayTitle(): String = title.ifBlank {
     }
 }
 
-private fun PocketEntryEntity.routeLabel(): String = when {
+private fun PocketEntryEntity.routeLabel(wording: PocketWording): String = when {
     originQueueId != null -> "대기내역에서"
-    direction == PocketDirection.DEPOSIT -> if (linkedToPersonal) "내 용돈에서" else "장부와 상관없이"
-    else -> if (linkedToPersonal) "내 용돈으로" else "바로 씀"
+    direction == PocketDirection.DEPOSIT -> if (linkedToPersonal) wording.linkedDeposit else wording.plainDeposit
+    else -> if (linkedToPersonal) wording.linkedWithdraw else "바로 씀"
 }
 
 @Composable
-private fun PocketEntryRow(
+internal fun PocketEntryRow(
     entry: PocketEntryEntity,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    wording: PocketWording = PocketWording.PERSONAL,
+    /** 함께 쓰는 비상금에서 누가 적었는지 */
+    authorName: String = ""
 ) {
     val date = Instant.ofEpochMilli(entry.occurredAt).atZone(ZoneId.systemDefault()).toLocalDate()
     Row(
@@ -257,7 +277,7 @@ private fun PocketEntryRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = listOf(date.format(EntryDateFormatter), entry.routeLabel(), entry.memo)
+                text = listOf(date.format(EntryDateFormatter), entry.routeLabel(wording), authorName, entry.memo)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
                 fontSize = 12.sp,
@@ -291,7 +311,8 @@ fun PocketEntryDialog(
     availableToWithdraw: Long,
     onSave: (PocketEdit) -> Unit,
     onDismiss: () -> Unit,
-    zoneId: ZoneId = ZoneId.systemDefault()
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    wording: PocketWording = PocketWording.PERSONAL
 ) {
     val isDeposit = direction == PocketDirection.DEPOSIT
     var amountText by remember { mutableStateOf(existing?.amount?.toString().orEmpty()) }
@@ -324,8 +345,8 @@ fun PocketEntryDialog(
             Text(
                 when {
                     existing != null -> "비상금 기록 수정"
-                    isDeposit -> "비상금 넣기"
-                    else -> "비상금 꺼내기"
+                    isDeposit -> wording.depositTitle
+                    else -> wording.withdrawTitle
                 }
             )
         },
@@ -357,16 +378,17 @@ fun PocketEntryDialog(
                     onItemSelected = { linked = it },
                     labelProvider = { toPersonal ->
                         when {
-                            isDeposit -> if (toPersonal) "내 용돈에서" else "장부와 상관없이"
-                            else -> if (toPersonal) "내 용돈으로" else "바로 씀"
+                            isDeposit -> if (toPersonal) wording.linkedDeposit else wording.plainDeposit
+                            else -> if (toPersonal) wording.linkedWithdraw else "바로 씀"
                         }
                     }
                 )
                 Text(
                     text = when {
-                        isDeposit && linked -> "내 용돈의 남은 예산이 그만큼 줄어요."
+                        isDeposit && linked -> "${wording.ledgerName}의 남은 예산이 그만큼 줄어요."
                         isDeposit -> "비상금만 늘고, 예산은 그대로예요."
-                        linked -> "내 용돈의 남은 예산이 그만큼 늘어요."
+                        linked -> "${wording.ledgerName}의 남은 예산이 그만큼 늘어요."
+                        wording == PocketWording.SHARED -> "비상금으로 쓴 돈에 더해지고, 생활비 예산은 그대로예요."
                         else -> "비상금만 줄고, 예산은 그대로예요."
                     },
                     fontSize = 12.sp,

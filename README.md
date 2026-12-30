@@ -128,7 +128,7 @@ Firebase 설정 파일은 저장소에 포함되어 있지 않습니다. 직접 
 
 `connectedDebugAndroidTest`는 테스트가 끝나면 앱을 삭제합니다. 기기에 남겨둘 데이터가 있으면 주의하세요.
 
-GitHub Actions(`.github/workflows/ci.yml`)는 푸시할 때마다 아래를 확인합니다.
+GitHub Actions(`.github/workflows/ci.yml`)는 GitHub에서 릴리스를 게시할 때만 아래를 확인합니다. 푸시할 때는 실행하지 않습니다.
 - 디버그 빌드와 단위 테스트
 - 계측 테스트 APK 빌드
 - R8 출시 빌드

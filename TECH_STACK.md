@@ -279,6 +279,7 @@ flowchart LR
 > `connectedDebugAndroidTest`는 테스트 후 앱을 삭제하므로 기기에 남겨둘 데이터가 있으면 APK를 직접 설치하고 `adb shell am instrument -w com.budget.householdbook.test/androidx.test.runner.AndroidJUnitRunner`로 실행합니다.
 
 ### 5.3. CI (`.github/workflows/ci.yml`)
+- GitHub에서 릴리스를 게시할 때만 실행합니다 (푸시나 PR에서는 실행하지 않음).
 - `android`: JDK 25(Gradle 데몬 툴체인과 동일) → 디버그 빌드·단위 테스트·androidTest APK 빌드 → R8 출시 빌드 → `app/schemas/` 변경 누락 확인
 - `firestore-rules`: Node 22 + JDK 21 → Firebase 에뮬레이터에서 보안 규칙 테스트
 - 계측(UI·마이그레이션) 테스트는 에뮬레이터가 필요해 CI에서는 빌드만 확인합니다.

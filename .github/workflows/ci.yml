@@ -4,10 +4,10 @@
 # google-services.json, keystore.properties는 저장소에 없으므로 CI는 로컬 전용 모드·디버그 키로 빌드합니다.
 name: CI
 
+# GitHub에서 릴리스를 게시할 때만 실행 (푸시나 PR에서는 실행하지 않음)
 on:
-  push:
-    branches: [main]
-  pull_request:
+  release:
+    types: [published]
 
 concurrency:
   group: ci-${{ github.ref }}

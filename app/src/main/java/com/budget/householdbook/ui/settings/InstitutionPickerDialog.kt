@@ -21,12 +21,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.budget.householdbook.core.designsystem.IosHairlineDivider
 import com.budget.householdbook.core.designsystem.IosTintedButton
+import com.budget.householdbook.data.ingestion.sms.SmsCapture
 import com.budget.householdbook.domain.model.FinancialInstitutions
 import com.budget.householdbook.domain.model.InstitutionGroup
 import com.budget.householdbook.ui.theme.IosSystemGray
@@ -42,6 +44,8 @@ fun InstitutionPickerDialog(
     onDismiss: () -> Unit
 ) {
     var selected by remember(enabledIds) { mutableStateOf(enabledIds) }
+    val context = LocalContext.current
+    val smsAvailable = remember { SmsCapture.isAvailable(context) }
     val allIds = FinancialInstitutions.DEFAULT_ENABLED_IDS
     val grouped = FinancialInstitutions.ALL.groupBy { it.group }
 
@@ -55,7 +59,7 @@ fun InstitutionPickerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "체크한 은행·카드사 앱 알림과 문자만\n확인 대기 내역으로 가져옵니다.",
+                    text = "체크한 은행·카드사의 결제 알림만\n확인 대기 내역으로 가져옵니다.",
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     color = IosSystemGray
@@ -97,7 +101,7 @@ fun InstitutionPickerDialog(
                     }
                     item(key = FinancialInstitutions.OTHER_ID) {
                         InstitutionRow(
-                            name = FinancialInstitutions.OTHER_DISPLAY_NAME,
+                            name = if (smsAvailable) FinancialInstitutions.OTHER_DISPLAY_NAME else "그 외 금융 앱",
                             checked = FinancialInstitutions.OTHER_ID in selected,
                             onToggle = { toggle(FinancialInstitutions.OTHER_ID) }
                         )

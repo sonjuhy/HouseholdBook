@@ -22,6 +22,7 @@ import com.budget.householdbook.domain.model.AnalysisQuery
 import com.budget.householdbook.domain.model.FixedCost
 import com.budget.householdbook.domain.model.LedgerAnalysis
 import com.budget.householdbook.domain.model.PocketDirection
+import com.budget.householdbook.domain.model.Saving
 import com.budget.householdbook.domain.model.SharedPocket
 import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.domain.model.SpendArea
@@ -54,7 +55,9 @@ class LedgerAnalysisScreenTest {
         CategoryEntity(id = 3, spaceId = AppDatabase.SPACE_ID_SHARED, name = "교통"),
         CategoryEntity(id = 20, spaceId = AppDatabase.SPACE_ID_SHARED, name = "고정비", remoteId = FixedCost.ROOT_REMOTE_ID),
         CategoryEntity(id = 21, spaceId = AppDatabase.SPACE_ID_SHARED, parentId = 20, name = "월세"),
-        CategoryEntity(id = 30, spaceId = AppDatabase.SPACE_ID_SHARED, name = SharedPocket.ROOT_NAME, remoteId = SharedPocket.ROOT_REMOTE_ID)
+        CategoryEntity(id = 30, spaceId = AppDatabase.SPACE_ID_SHARED, name = SharedPocket.ROOT_NAME, remoteId = SharedPocket.ROOT_REMOTE_ID),
+        CategoryEntity(id = 40, spaceId = AppDatabase.SPACE_ID_SHARED, name = Saving.ROOT_NAME, transactionType = TransactionType.TRANSFER, remoteId = Saving.ROOT_REMOTE_ID),
+        CategoryEntity(id = 41, spaceId = AppDatabase.SPACE_ID_SHARED, parentId = 40, name = "적금", transactionType = TransactionType.TRANSFER)
     )
     private val transactions = listOf(
         tx(1, 100_000, LocalDate.of(2026, 11, 3), 1, 2, "이마트"),
@@ -182,5 +185,17 @@ class LedgerAnalysisScreenTest {
         composeRule.waitForIdle()
         assertEquals(5_000L, saved.single().amount)
         assertTrue(saved.single().linkedToPersonal)
+    }
+
+    @Test
+    fun 저축을_고르면_넣은_돈만_항목별로_보인다() {
+        setAnalysis(transactions + tx(8, 500_000, LocalDate.of(2026, 12, 5), 40, 41, "정기적금").copy(type = TransactionType.TRANSFER))
+        composeRule.onNodeWithText("저축").performClick()
+        composeRule.waitForIdle()
+        assertEquals(TransactionType.TRANSFER, lastQuery?.type)
+        // 지출의 영역 필터는 보이지 않음
+        composeRule.onNodeWithText("비상금").assertDoesNotExist()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("적금", substring = true))
+        composeRule.onNode(hasText("식비", substring = true)).assertDoesNotExist()
     }
 }

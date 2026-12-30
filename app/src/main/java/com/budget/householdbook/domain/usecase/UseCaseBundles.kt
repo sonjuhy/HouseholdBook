@@ -4,12 +4,9 @@ package com.budget.householdbook.domain.usecase
  * 화면(ViewModel)에서 사용하는 UseCase를 기능별로 묶은 번들. Koin이 각 UseCase를 주입해 생성합니다.
  */
 
-/** 자동 수집 (예시 알림, [Beta] KB 빠른조회) */
+/** 자동 수집 (예시 알림) */
 data class IngestionUseCases(
-    val ingestRawNotification: IngestRawNotificationUseCase,
-    val runKbQuickInquiry: RunKbQuickInquiryUseCase,
-    val saveKbCredentials: SaveKbCredentialsUseCase,
-    val updateKbAutoInquiry: UpdateKbAutoInquiryUseCase
+    val ingestRawNotification: IngestRawNotificationUseCase
 )
 
 /** 등록 대기 큐 (승인 / 분할 / 취소 반영·연결 / 삭제 / 일괄 승인) */
@@ -41,13 +38,21 @@ data class CsvScheduleUseCases(
     val chooseFolder: ChooseCsvFolderUseCase
 )
 
-/** 카테고리 CRUD, 고정비 항목 */
+/** 전체 백업·복원 */
+data class BackupUseCases(
+    val create: CreateBackupUseCase,
+    val inspect: InspectBackupUseCase,
+    val restore: RestoreBackupUseCase,
+    val consumeRestored: ConsumeRestoredBackupUseCase
+)
+
+/** 카테고리 CRUD, 고정비·저축 항목 */
 data class CategoryUseCases(
     val add: AddCategoryUseCase,
     val update: UpdateCategoryUseCase,
     val delete: DeleteCategoryUseCase,
-    val saveFixedCostItem: SaveFixedCostItemUseCase,
-    val deleteFixedCostItem: DeleteFixedCostItemUseCase
+    val saveSharedItem: SaveSharedItemUseCase,
+    val deleteSharedItem: DeleteSharedItemUseCase
 )
 
 /** 집밥 절약 카운터 */
@@ -58,11 +63,12 @@ data class MealUseCases(
     val updatePriceConfig: UpdateMealPriceConfigUseCase
 )
 
-/** 내 비상금 · 공용 비상금 넣기·꺼내기 */
+/** 내 비상금 · 공용 비상금 · 저축 넣기·꺼내기 */
 data class PocketUseCases(
     val save: SavePocketEntryUseCase,
     val delete: DeletePocketEntryUseCase,
-    val saveShared: SaveSharedPocketEntryUseCase
+    val saveShared: SaveSharedPocketEntryUseCase,
+    val saveSaving: SaveSavingEntryUseCase
 )
 
 /** [Pro] 구글 계정·플랜·함께 쓰기 */

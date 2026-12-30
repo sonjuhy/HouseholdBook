@@ -66,12 +66,14 @@ fun HouseholdNavHost(
                 onUpdateBudgetAndDay = { target, day ->
                     viewModel.updateSpaceBudgetAndStartDay(uiState.currentSpace.id, target, day)
                 },
-                onSaveFixedCostItem = { id, name, emoji, names -> viewModel.saveFixedCostItem(id, name, emoji, names) },
-                onDeleteFixedCostItem = { viewModel.deleteFixedCostItem(it) },
+                onSaveSharedItem = { kind, id, name, emoji, names -> viewModel.saveSharedItem(kind, id, name, emoji, names) },
+                onDeleteSharedItem = { kind, id -> viewModel.deleteSharedItem(kind, id) },
                 onSaveSharedPocketEntry = {
                     viewModel.saveSharedPocketEntry(it.id, it.direction, it.amount, it.linkedToPersonal, it.title, it.occurredAt)
                 },
-                onDeleteSharedPocketEntry = { viewModel.deleteTransaction(it) }
+                onDeleteSharedPocketEntry = { viewModel.deleteTransaction(it) },
+                onSaveSavingEntry = { viewModel.saveSavingEntry(it.id, it.move, it.itemId, it.amount, it.title, it.occurredAt) },
+                onDeleteSavingEntry = { viewModel.deleteTransaction(it) }
             )
         }
 
@@ -92,8 +94,7 @@ fun HouseholdNavHost(
                     viewModel.updatePendingClassification(id, spaceId, type, catId, subId)
                 },
                 onApproveAll = { viewModel.approveAllPending() },
-                onSimulateNotification = { viewModel.simulateFinancialNotification(it) },
-                onRunKbQuickInquiryBeta = { viewModel.runKbQuickInquiryBeta() }
+                onSimulateNotification = { viewModel.simulateFinancialNotification(it) }
             )
         }
 
@@ -139,6 +140,7 @@ fun HouseholdNavHost(
             val sharedMembersState by viewModel.sharedMembers.collectAsStateWithLifecycle()
             val accountDeletionState by viewModel.accountDeletion.collectAsStateWithLifecycle()
             val csvSchedule by viewModel.csvSchedule.collectAsStateWithLifecycle()
+            val backupState by viewModel.backupState.collectAsStateWithLifecycle()
             val context = LocalContext.current
             SettingsAndCategoryScreen(
                 uiState = uiState,
@@ -158,10 +160,6 @@ fun HouseholdNavHost(
                 onInviteByGoogleEmail = { partnerEmail, partnerName, inviteCode ->
                     viewModel.invitePartnerByGoogleEmail(partnerEmail, partnerName, inviteCode)
                 },
-                onUpdateKbAutoInquiry = { enabled, hours -> viewModel.updateKbAutoInquiry(enabled, hours) },
-                onSaveKbCredentials = { institutionId, acc, birth, pw, realName ->
-                    viewModel.saveQuickInquiryCredentials(institutionId, acc, birth, pw, realName)
-                },
                 onRemoveIgnoredKeyword = { viewModel.removeIgnoredKeyword(it) },
                 onInsertSampleData = { viewModel.insertSampleData() },
                 onExportCsv = { uri, spaceIds, from, to -> viewModel.exportTransactionsCsv(uri, spaceIds, from, to) },
@@ -169,6 +167,11 @@ fun HouseholdNavHost(
                 onUpdateCsvSchedule = { viewModel.updateCsvSchedule(it) },
                 onChooseCsvFolder = { viewModel.chooseCsvFolder(it) },
                 onNoFolderPicker = { viewModel.notifyNoFolderPicker() },
+                backupState = backupState,
+                onCreateBackup = { viewModel.createBackup(it) },
+                onOpenBackup = { viewModel.openBackup(it) },
+                onConfirmRestore = { viewModel.restoreBackup() },
+                onDismissRestore = { viewModel.dismissRestore() },
                 onReplayOnboarding = { viewModel.replayOnboarding() },
                 onUpdateEnabledInstitutions = { viewModel.updateEnabledInstitutions(it) },
                 onUpdateExcludedSources = { ids, autoFilter -> viewModel.updateExcludedSources(ids, autoFilter) },

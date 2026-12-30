@@ -15,6 +15,7 @@ import com.budget.householdbook.data.local.dao.LedgerSpaceDao
 import com.budget.householdbook.data.local.dao.TransactionDao
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.data.work.BackgroundWorkScheduler
+import com.budget.householdbook.domain.usecase.shouldUploadShared
 import com.budget.householdbook.domain.model.RemoteCategory
 import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.TransactionType
@@ -1128,11 +1129,10 @@ class RemoteSyncManager(
             }
 
             // 공통 생활비 공간의 내역만 업로드 (개인 용돈은 공유 장부로 절대 올리지 않음)
+            // 올릴 것이 없으면 아무것도 올리지 않음. 새 공유 장부에 연결될 때는 updateShareConfig가 전체를 올릴 대상으로 표시함
             val pendingList = transactionDao.getPendingUploadTransactions(AppDatabase.SPACE_ID_SHARED)
-                .ifEmpty { transactionDao.getAllBySpaceOnce(AppDatabase.SPACE_ID_SHARED) }
 
             if (pendingList.isNotEmpty()) {
-                val uploadedIds = mutableListOf<Long>()
                 for (tx in pendingList) {
                     val payload = mapOf(
                         "remoteId" to tx.remoteId,
@@ -1151,10 +1151,17 @@ class RemoteSyncManager(
                         "transactionDate" to tx.transactionDate,
                         "updatedAt" to tx.updatedAt
                     )
-                    collectionRef.document(tx.remoteId).set(payload, SetOptions.merge()).await()
-                    uploadedIds.add(tx.id)
+                    val docRef = collectionRef.document(tx.remoteId)
+                    // 상대가 그 사이 더 나중에 고쳤으면 덮어쓰지 않음 (상대 내용은 실시간 리스너가 반영)
+                    firestore.runTransaction { remote ->
+                        val remoteUpdatedAt = remote.get(docRef).getLong("updatedAt")
+                        if (shouldUploadShared(tx.updatedAt, remoteUpdatedAt)) {
+                            remote.set(docRef, payload, SetOptions.merge())
+                        }
+                        null
+                    }.await()
+                    transactionDao.markUploaded(tx.id, tx.updatedAt)
                 }
-                transactionDao.markSyncedByIds(uploadedIds)
             }
 
             _lastSyncMessage.value = "함께 쓰는 장부와 동기화됨"

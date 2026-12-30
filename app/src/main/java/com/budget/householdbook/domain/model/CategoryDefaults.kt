@@ -18,15 +18,16 @@ object CategoryDefaults {
         val parents = spaceCategories.filter { it.parentId == null }
         val wantedType = if (type == TransactionType.INCOME) TransactionType.INCOME else TransactionType.EXPENSE
 
-        // 공용 비상금은 직접 골랐을 때만 (다른 분류가 있으면 저절로 고르지 않음)
-        val parent = parents.firstOrNull { it.id == preferredCategoryId }
+        // 공용 비상금·저축은 직접 골랐을 때만 (다른 분류가 있으면 저절로 고르지 않음)
+        val parent = parents.firstOrNull { it.id == preferredCategoryId && !(type == TransactionType.INCOME && it.isSavingRoot()) }
             ?: parents.firstOrNull { it.transactionType == wantedType && !it.isSharedPocketRoot() }
             ?: parents.firstOrNull()
             ?: return null to null
 
-        val subs = spaceCategories.filter { it.parentId == parent.id && !it.isSharedPocketMove() }
+        val subs = spaceCategories.filter { it.parentId == parent.id && !it.isSharedPocketMove() && !it.isSavingMove() }
         val sub = subs.firstOrNull { it.id == preferredSubCategoryId }
-            ?: if (parent.id == preferredCategoryId && preferredSubCategoryId == null) null else subs.firstOrNull()
+            // 저축은 지운 항목 대신 다른 항목에 쌓이지 않도록 항목 없이 둠
+            ?: if (parent.isSavingRoot() || (parent.id == preferredCategoryId && preferredSubCategoryId == null)) null else subs.firstOrNull()
         return parent.id to sub?.id
     }
 

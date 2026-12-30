@@ -97,7 +97,7 @@ class SaveSharedPocketEntryUseCase(
 
         if (direction == PocketDirection.WITHDRAW) {
             val pocket = sharedCategories().sharedPocketCategories()
-            val available = transactionRepository.observeTransactionsInCategory(AppDatabase.SPACE_ID_SHARED, rootId).first()
+            val available = transactionRepository.observeTransactionsInCategories(AppDatabase.SPACE_ID_SHARED, listOf(rootId)).first()
                 .filter { it.id != id && !it.isCanceled }
                 .sumOf { pocket.balanceChange(it) ?: 0L }
             require(amount <= available) {
@@ -143,41 +143,8 @@ class SaveSharedPocketEntryUseCase(
     }
 
     private suspend fun ensureCategory(
-        parentId: Long?,
-        remoteId: String,
-        name: String,
-        emoji: String,
-        type: TransactionType,
-        order: Int,
-        nowMillis: Long
-    ): Long {
-        val existing = categoryRepository.getByRemoteId(remoteId)
-        if (existing != null) {
-            if (existing.isArchived) {
-                categoryRepository.updateCategory(
-                    existing.copy(isArchived = false, syncStatus = SyncStatus.PENDING_UPLOAD, updatedAt = nowMillis)
-                )
-            }
-            return existing.id
-        }
-        return categoryRepository.insertCategory(
-            CategoryEntity(
-                spaceId = AppDatabase.SPACE_ID_SHARED,
-                parentId = parentId,
-                transactionType = type,
-                name = name,
-                emoji = emoji,
-                colorHex = "#00B894",
-                // 대분류는 다른 분류를 고르는 데 방해되지 않도록 맨 뒤에
-                sortOrder = if (parentId != null) order else {
-                    (sharedCategories().filter { it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0) + 1
-                },
-                syncStatus = SyncStatus.PENDING_UPLOAD,
-                remoteId = remoteId,
-                updatedAt = nowMillis
-            )
-        )
-    }
+        parentId: Long?, remoteId: String, name: String, emoji: String, type: TransactionType, order: Int, nowMillis: Long
+    ): Long = categoryRepository.ensureSharedCategory(parentId, remoteId, name, emoji, "#00B894", type, order, nowMillis).id
 
     private suspend fun sharedCategories() = categoryRepository.getCategoriesBySpaceOnce(AppDatabase.SPACE_ID_SHARED)
 }

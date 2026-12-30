@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.budget.householdbook.data.local.entity.CategoryEntity
+import com.budget.householdbook.domain.model.isSavingMove
 import com.budget.householdbook.domain.model.isSharedPocketMove
 import com.budget.householdbook.ui.theme.IosSegmentedThumbDark
 import com.budget.householdbook.ui.theme.IosSystemGray
@@ -417,8 +418,8 @@ fun IosCategorySelectorField(
             mutableLongStateOf(currentParent?.id ?: parentCategories.first().id)
         }
         val activeSubs = remember(spaceCategories, activeParentId) {
-            // 공용 비상금의 넣기·옮기기는 홈에서만 기록함
-            spaceCategories.filter { it.parentId == activeParentId && !it.isSharedPocketMove() }
+            // 공용 비상금·저축의 넣기·옮기기 방식은 홈에서만 기록함
+            spaceCategories.filter { it.parentId == activeParentId && !it.isSharedPocketMove() && !it.isSavingMove() }
         }
 
         ModalBottomSheet(

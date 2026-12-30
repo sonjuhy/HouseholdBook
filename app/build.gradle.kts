@@ -128,10 +128,6 @@ dependencies {
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
 
-    // Network & Scraping (KB 빠른조회)
-    implementation(libs.okhttp)
-    implementation(libs.jsoup)
-
     // Testing
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

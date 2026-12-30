@@ -14,14 +14,15 @@ import com.budget.householdbook.data.local.entity.PendingTransactionEntity
 import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.AnalysisQuery
+import com.budget.householdbook.domain.model.BackupInfo
 import com.budget.householdbook.domain.model.CategoryGroup
 import com.budget.householdbook.domain.model.CategorySpendSummary
 import com.budget.householdbook.domain.model.FALLBACK_SHARED_SPACE
 import com.budget.householdbook.domain.model.FixedCostSummary
 import com.budget.householdbook.domain.model.HouseholdOverview
 import com.budget.householdbook.domain.model.IngestionSource
-import com.budget.householdbook.domain.model.FinancialInstitutions
-import com.budget.householdbook.domain.model.QuickInquiryCredentials
+import com.budget.householdbook.domain.model.SavingMove
+import com.budget.householdbook.domain.model.SavingSummary
 import com.budget.householdbook.domain.model.SharedRoomInfo
 import com.budget.householdbook.domain.model.MealPriceConfig
 import com.budget.householdbook.domain.model.LedgerAnalysis
@@ -35,7 +36,7 @@ import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.UserTier
 import com.budget.householdbook.domain.usecase.AccountUseCases
 import com.budget.householdbook.domain.usecase.AddCategoryResult
-import com.budget.householdbook.domain.usecase.SaveFixedCostItemResult
+import com.budget.householdbook.domain.usecase.SaveSharedItemResult
 import com.budget.householdbook.domain.usecase.CategoryUseCases
 import com.budget.householdbook.domain.usecase.IngestionUseCases
 import com.budget.householdbook.domain.usecase.InitializeAppUseCase
@@ -46,7 +47,9 @@ import com.budget.householdbook.domain.usecase.PendingQueueUseCases
 import com.budget.householdbook.domain.usecase.PocketUseCases
 import com.budget.householdbook.domain.usecase.SampleDataResult
 import com.budget.householdbook.domain.usecase.SettingsUseCases
+import com.budget.householdbook.domain.usecase.SharedItemKind
 import com.budget.householdbook.domain.usecase.TransactionUseCases
+import com.budget.householdbook.domain.usecase.BackupUseCases
 import com.budget.householdbook.domain.usecase.CsvScheduleUseCases
 import com.budget.householdbook.domain.model.CsvSchedule
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,7 +79,6 @@ data class HouseholdUiState(
     val transactions: List<TransactionEntity> = emptyList(),
     val mealLogs: List<MealSavingLogEntity> = emptyList(),
     val ignoredKeywords: List<IgnoredKeywordEntity> = emptyList(),
-    val kbCredentials: QuickInquiryCredentials = QuickInquiryCredentials(),
     val syncStatusMessage: String = "",
     val totalSpentAmount: Long = 0L,
     /** 고정비로 쓴 금액 (공통 생활비만, 예산에서 빼지 않음) */
@@ -85,10 +87,13 @@ data class HouseholdUiState(
     /** 공용 비상금으로 쓴 금액 (공통 생활비만, 예산에서 빼지 않음) */
     val pocketSpentAmount: Long = 0L,
     val sharedPocket: SharedPocketSummary = SharedPocketSummary(),
+    val saving: SavingSummary = SavingSummary(),
     val totalIncomeAmount: Long = 0L,
     val totalTransferAmount: Long = 0L,
     /** 이번 주기에 비상금으로 옮긴 금액 (음수면 비상금에서 받은 돈이 더 많음) */
     val movedToPocketAmount: Long = 0L,
+    /** 이번 주기에 생활비에서 저축으로 옮긴 금액 (음수면 저축에서 받은 돈이 더 많음) */
+    val movedToSavingAmount: Long = 0L,
     val availableBudgetAmount: Long = 1_500_000L,
     val remainingBudgetAmount: Long = 1_500_000L,
     val budgetUsageRatio: Float = 0f,
@@ -114,16 +119,17 @@ private fun HouseholdOverview.toUiState() = HouseholdUiState(
     transactions = transactions,
     mealLogs = mealLogs,
     ignoredKeywords = ignoredKeywords,
-    kbCredentials = kbCredentials,
     syncStatusMessage = syncStatusMessage,
     totalSpentAmount = budget.totalSpentAmount,
     fixedCostAmount = budget.fixedCostAmount,
     fixedCost = fixedCost,
     pocketSpentAmount = budget.pocketSpentAmount,
     sharedPocket = sharedPocket,
+    saving = saving,
     totalIncomeAmount = budget.totalIncomeAmount,
     totalTransferAmount = budget.totalTransferAmount,
     movedToPocketAmount = budget.movedToPocketAmount,
+    movedToSavingAmount = budget.movedToSavingAmount,
     availableBudgetAmount = budget.availableBudgetAmount,
     remainingBudgetAmount = budget.remainingBudgetAmount,
     budgetUsageRatio = budget.budgetUsageRatio,
@@ -145,6 +151,7 @@ class MainViewModel(
     private val queue: PendingQueueUseCases,
     private val transactions: TransactionUseCases,
     private val csvSchedules: CsvScheduleUseCases,
+    private val backup: BackupUseCases,
     private val categories: CategoryUseCases,
     private val meals: MealUseCases,
     private val pocket: PocketUseCases,
@@ -158,6 +165,13 @@ class MainViewModel(
 
     init {
         viewModelScope.launch { initializeApp() }
+        backup.consumeRestored()?.let { info ->
+            _snackbarMessage.value = if (info.isShared) {
+                "백업을 복원했어요. 공통 생활비는 설정에서 로그인하면 다시 받아요."
+            } else {
+                "백업을 복원했어요."
+            }
+        }
     }
 
     val uiState: StateFlow<HouseholdUiState> = observeHouseholdOverview(_monthOffset)
@@ -233,6 +247,23 @@ class MainViewModel(
                     }
                 }
                 .onFailure { _snackbarMessage.value = it.message ?: "비상금 기록을 저장하지 못했어요." }
+        }
+    }
+
+    /** 저축 넣기·꺼내기 저장 (id가 0이면 새 기록, 아니면 그 거래를 수정) */
+    fun saveSavingEntry(id: Long, move: SavingMove, itemId: Long?, amount: Long, title: String, occurredAt: Long) {
+        viewModelScope.launch {
+            runCatching { pocket.saveSaving(id, move, itemId, amount, title, occurredAt) }
+                .onSuccess {
+                    val won = CurrencyAndDateFormatter.formatWon(amount)
+                    _snackbarMessage.value = when {
+                        id != 0L -> "저축 기록을 고쳤어요."
+                        move.isDeposit -> "저축에 ${won}을 넣었어요."
+                        move == SavingMove.TO_LIVING -> "저축에서 ${won}을 생활비로 옮겼어요."
+                        else -> "저축에서 ${won}을 꺼냈어요."
+                    }
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "저축 기록을 저장하지 못했어요." }
         }
     }
 
@@ -484,30 +515,14 @@ class MainViewModel(
                 }
                 3 -> {
                     ingestion.ingestRawNotification(
-                        sourceType = IngestionSource.SMS,
-                        sourceAppName = "문자 메시지",
-                        title = "",
-                        body = "[Web발신] KB국민카드 145,000원 승인취소 이마트 트레이더스"
+                        sourceType = IngestionSource.APP_NOTIFICATION,
+                        sourceAppName = "KB Pay(국민카드)",
+                        title = "KB국민카드 승인취소",
+                        body = "KB국민카드 145,000원 승인취소 이마트 트레이더스"
                     )
-                    _snackbarMessage.value = "🔄 [예시 알림] 이마트 트레이더스 145,000원 결제 취소 문자가 기존 장부 내역과 자동 연결되었습니다."
+                    _snackbarMessage.value = "🔄 [예시 알림] 이마트 트레이더스 145,000원 결제 취소 알림이 기존 장부 내역과 자동 연결되었습니다."
                 }
             }
-        }
-    }
-
-    fun runKbQuickInquiryBeta() {
-        viewModelScope.launch {
-            val bankName = FinancialInstitutions.byId(uiState.value.kbCredentials.institutionId)?.displayName ?: "은행"
-            ingestion.runKbQuickInquiry()
-                .onSuccess { count ->
-                    _snackbarMessage.value = if (count > 0) {
-                        "$bankName 계좌에서 새로운 내역 ${count}건을 불러왔습니다."
-                    } else {
-                        "$bankName 조회 완료: 새로 추가할 내역이 없습니다."
-                    }
-                }.onFailure { err ->
-                    _snackbarMessage.value = err.message ?: "계좌 내역을 불러오는 중 문제가 발생했습니다."
-                }
         }
     }
 
@@ -603,6 +618,54 @@ class MainViewModel(
         }
     }
 
+    private val _backupState = MutableStateFlow<BackupState>(BackupState.Idle)
+    val backupState: StateFlow<BackupState> = _backupState.asStateFlow()
+
+    /** 이 휴대폰의 기록과 설정 전체를 고른 파일로 백업 */
+    fun createBackup(uri: String) {
+        if (_backupState.value.isBusy) return
+        _backupState.value = BackupState.Saving
+        viewModelScope.launch {
+            runCatching { backup.create(uri) }
+                .onSuccess {
+                    _snackbarMessage.value =
+                        "백업 파일을 저장했어요. 용돈 ${it.personalCount}건 · 내 비상금 ${it.pocketCount}건 · 집밥 ${it.mealCount}건"
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "백업 파일을 저장하지 못했어요." }
+            _backupState.value = BackupState.Idle
+        }
+    }
+
+    /** 고른 파일이 백업이 맞는지 확인하고 복원 확인 창을 띄움 */
+    fun openBackup(uri: String) {
+        if (_backupState.value.isBusy) return
+        _backupState.value = BackupState.Checking
+        viewModelScope.launch {
+            runCatching { backup.inspect(uri) }
+                .onSuccess { _backupState.value = BackupState.ReadyToRestore(uri, it) }
+                .onFailure {
+                    _backupState.value = BackupState.Idle
+                    _snackbarMessage.value = it.message ?: "백업 파일을 열지 못했어요."
+                }
+        }
+    }
+
+    /** 확인 창에서 복원하기: 성공하면 앱이 다시 열림 */
+    fun restoreBackup() {
+        val ready = _backupState.value as? BackupState.ReadyToRestore ?: return
+        _backupState.value = BackupState.Restoring(ready.info)
+        viewModelScope.launch {
+            runCatching { backup.restore(ready.uri) }.onFailure {
+                _backupState.value = BackupState.Idle
+                _snackbarMessage.value = it.message ?: "복원하지 못했어요. 지금 기록은 그대로예요."
+            }
+        }
+    }
+
+    fun dismissRestore() {
+        if (_backupState.value is BackupState.ReadyToRestore) _backupState.value = BackupState.Idle
+    }
+
     /** CSV 예약 저장 설정 바꾸기 (바꾸는 즉시 적용) */
     fun updateCsvSchedule(schedule: CsvSchedule) {
         viewModelScope.launch {
@@ -645,22 +708,22 @@ class MainViewModel(
     }
 
     /** 고정비 항목 저장 ([itemId]가 null이면 새 항목) */
-    fun saveFixedCostItem(itemId: Long?, name: String, emoji: String, paymentNames: List<String>) {
+    fun saveSharedItem(kind: SharedItemKind, itemId: Long?, name: String, emoji: String, paymentNames: List<String>) {
         viewModelScope.launch {
-            _snackbarMessage.value = when (categories.saveFixedCostItem(itemId, name, emoji, paymentNames)) {
-                SaveFixedCostItemResult.SAVED ->
-                    if (itemId == null) "고정비에 '${name.trim()}'을(를) 추가했어요." else "고정비 '${name.trim()}'을(를) 고쳤어요."
-                SaveFixedCostItemResult.DUPLICATE_NAME -> "고정비에 이미 '${name.trim()}'이(가) 있어요."
-                SaveFixedCostItemResult.BLANK_NAME -> "항목 이름을 입력해 주세요."
-                SaveFixedCostItemResult.NOT_FOUND -> "항목을 찾을 수 없어요. 다시 시도해 주세요."
+            _snackbarMessage.value = when (categories.saveSharedItem(itemId, name, emoji, paymentNames, kind = kind)) {
+                SaveSharedItemResult.SAVED ->
+                    if (itemId == null) "${kind.label}에 '${name.trim()}'을(를) 추가했어요." else "${kind.label} '${name.trim()}'을(를) 고쳤어요."
+                SaveSharedItemResult.DUPLICATE_NAME -> "${kind.label}에 이미 '${name.trim()}'이(가) 있어요."
+                SaveSharedItemResult.BLANK_NAME -> "항목 이름을 입력해 주세요."
+                SaveSharedItemResult.NOT_FOUND -> "항목을 찾을 수 없어요. 다시 시도해 주세요."
             }
         }
     }
 
-    fun deleteFixedCostItem(itemId: Long) {
+    fun deleteSharedItem(kind: SharedItemKind, itemId: Long) {
         viewModelScope.launch {
-            categories.deleteFixedCostItem(itemId)
-            _snackbarMessage.value = "고정비 항목을 삭제했어요."
+            categories.deleteSharedItem(itemId)
+            _snackbarMessage.value = "${kind.label} 항목을 삭제했어요."
         }
     }
 
@@ -853,36 +916,6 @@ class MainViewModel(
         }
     }
 
-    fun saveQuickInquiryCredentials(
-        institutionId: String,
-        accountNo: String,
-        birthOrBiz: String,
-        pw4: String,
-        userRealName: String
-    ) {
-        viewModelScope.launch {
-            ingestion.saveKbCredentials(institutionId, accountNo, birthOrBiz, pw4, userRealName)
-            val bankName = FinancialInstitutions.byId(institutionId)?.displayName ?: "은행"
-            _snackbarMessage.value = "$bankName 빠른조회 정보와 내 이름이 휴대폰에 안전하게 저장되었습니다."
-        }
-    }
-
-    fun updateKbAutoInquiry(enabled: Boolean, intervalHours: Int) {
-        viewModelScope.launch {
-            ingestion.updateKbAutoInquiry(enabled, intervalHours)
-                .onSuccess {
-                    _snackbarMessage.value = if (enabled) {
-                        "계좌 내역을 ${intervalHours}시간마다 자동으로 불러옵니다. 새 내역은 대기내역에서 확인하세요."
-                    } else {
-                        "계좌 내역 자동 불러오기를 껐습니다."
-                    }
-                }
-                .onFailure { err ->
-                    _snackbarMessage.value = err.message ?: "자동 불러오기 설정을 저장하지 못했습니다."
-                }
-        }
-    }
-
     fun updateEnabledInstitutions(ids: Set<String>) {
         viewModelScope.launch {
             settings.updateEnabledInstitutions(ids)
@@ -954,6 +987,17 @@ sealed interface AccountDeletionState {
     data object Idle : AccountDeletionState
     data object InProgress : AccountDeletionState
     data class Failed(val message: String) : AccountDeletionState
+}
+
+sealed interface BackupState {
+    data object Idle : BackupState
+    data object Saving : BackupState
+    data object Checking : BackupState
+    /** 파일 확인이 끝나 복원할지 묻는 중 */
+    data class ReadyToRestore(val uri: String, val info: BackupInfo) : BackupState
+    data class Restoring(val info: BackupInfo) : BackupState
+
+    val isBusy: Boolean get() = this != Idle
 }
 
 sealed interface SharedMembersState {

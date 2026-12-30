@@ -57,6 +57,7 @@ import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.AnalysisQuery
 import com.budget.householdbook.domain.model.LedgerAnalysis
 import com.budget.householdbook.domain.model.TransactionType
+import com.budget.householdbook.domain.model.isSavingRoot
 import com.budget.householdbook.ui.HouseholdUiState
 import com.budget.householdbook.ui.theme.ExpenseCoral
 import com.budget.householdbook.ui.theme.IncomeBlue
@@ -368,6 +369,9 @@ fun LedgerScreen(
                         },
                         label = "분류"
                     )
+                    if (selectedType == TransactionType.EXPENSE && spaceCats.any { it.id == selectedCatId && it.isSavingRoot() }) {
+                        SavingCategoryNote()
+                    }
                 }
             },
             confirmButton = {

@@ -2,15 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- [Beta] KB 무로그인 빠른조회 및 Pro 티어 동기화를 위한 네트워크 권한 -->
+    <!-- 구글 로그인과 함께 쓰는 장부 동기화를 위한 네트워크 권한 -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 선택적 SMS 문자 파싱 권한 (카메라/전화가 없는 태블릿 호환성 보장) -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <!-- 새 결제·예산·자동 기록 상태 알림 (Android 13+ 실행 중 요청) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-feature
-        android:name="android.hardware.telephony"
-        android:required="false" />
 
     <!-- 알림을 보낸 금융 앱의 실제 이름(앱별 알림 제외 목록)을 읽기 위한 패키지 조회 범위 (Android 11+) -->
     <!-- FinancialInstitutions.kt의 앱 패키지와 같게 유지 -->
@@ -98,16 +93,6 @@
         <receiver
             android:name=".core.notification.NotificationActionReceiver"
             android:exported="false" />
-
-        <!-- 금융 문자(SMS) 자동 감지 리시버 -->
-        <receiver
-            android:name=".data.ingestion.sms.SmsBroadcastReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter android:priority="999">
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
     </application>
 
 </manifest>

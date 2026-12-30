@@ -161,10 +161,10 @@ class FixedCostTest {
         private val syncShared = SyncSharedChangesUseCase(
             settings, FakeLedgerSpaceRepository(listOf(space.copy(isRemoteShared = true))), sync
         )
-        val save = SaveFixedCostItemUseCase(
+        val save = SaveSharedItemUseCase(
             categories, rules, AddCategoryUseCase(categories, syncShared), UpdateCategoryUseCase(categories, syncShared)
         )
-        val delete = DeleteFixedCostItemUseCase(rules, DeleteCategoryUseCase(categories, syncShared))
+        val delete = DeleteSharedItemUseCase(rules, DeleteCategoryUseCase(categories, syncShared))
         fun active() = categories.state.value.filter { !it.isArchived }
         fun item(name: String) = active().first { it.name == name && it.parentId != null }
     }
@@ -173,8 +173,8 @@ class FixedCostTest {
     fun `첫 항목을 추가하면 고정비 대분류가 한 번만 생기고 함께 쓰는 사람에게 올릴 표시가 된다`() = runTest {
         val f = Items(listOf(food, grocery))
 
-        assertEquals(SaveFixedCostItemResult.SAVED, f.save(null, " 월세 ", "🏠", emptyList(), 100))
-        assertEquals(SaveFixedCostItemResult.SAVED, f.save(null, "통신비", "📱", listOf("SKT", " KT ", "K", "SKT"), 200))
+        assertEquals(SaveSharedItemResult.SAVED, f.save(null, " 월세 ", "🏠", emptyList(), 100))
+        assertEquals(SaveSharedItemResult.SAVED, f.save(null, "통신비", "📱", listOf("SKT", " KT ", "K", "SKT"), 200))
 
         val created = f.active().single { it.isFixedCostRoot() }
         assertEquals(FixedCost.ROOT_REMOTE_ID, created.remoteId)
@@ -192,10 +192,10 @@ class FixedCostTest {
     fun `빈 이름과 이미 있는 이름은 저장하지 않는다`() = runTest {
         val f = Items(all)
 
-        assertEquals(SaveFixedCostItemResult.BLANK_NAME, f.save(null, "  ", "🏠", emptyList()))
-        assertEquals(SaveFixedCostItemResult.DUPLICATE_NAME, f.save(null, "월세", "🏠", emptyList()))
-        assertEquals(SaveFixedCostItemResult.DUPLICATE_NAME, f.save(22, "월세", "📱", emptyList()))
-        assertEquals(SaveFixedCostItemResult.NOT_FOUND, f.save(999, "보험", "🛡️", emptyList()))
+        assertEquals(SaveSharedItemResult.BLANK_NAME, f.save(null, "  ", "🏠", emptyList()))
+        assertEquals(SaveSharedItemResult.DUPLICATE_NAME, f.save(null, "월세", "🏠", emptyList()))
+        assertEquals(SaveSharedItemResult.DUPLICATE_NAME, f.save(22, "월세", "📱", emptyList()))
+        assertEquals(SaveSharedItemResult.NOT_FOUND, f.save(999, "보험", "🛡️", emptyList()))
         assertEquals(all, f.categories.state.value)
     }
 
@@ -211,7 +211,7 @@ class FixedCostTest {
             )
         )
 
-        assertEquals(SaveFixedCostItemResult.SAVED, f.save(22, "휴대폰 요금", "📱", listOf("SKT", "알뜰폰")))
+        assertEquals(SaveSharedItemResult.SAVED, f.save(22, "휴대폰 요금", "📱", listOf("SKT", "알뜰폰")))
 
         assertEquals("휴대폰 요금", f.categories.getById(22)?.name)
         val bySub = f.rules.getAllMerchantRules().groupBy({ it.subCategoryId }, { it.merchantKeyword })
@@ -233,7 +233,7 @@ class FixedCostTest {
     fun `지워진 고정비 대분류는 항목을 다시 추가할 때 되살아난다`() = runTest {
         val f = Items(listOf(food, root.copy(isArchived = true)))
 
-        assertEquals(SaveFixedCostItemResult.SAVED, f.save(null, "보험", "🛡️", emptyList(), 500))
+        assertEquals(SaveSharedItemResult.SAVED, f.save(null, "보험", "🛡️", emptyList(), 500))
 
         assertEquals(20L, f.item("보험").parentId)
         assertFalse(f.categories.getById(20)!!.isArchived)
@@ -282,7 +282,7 @@ class FixedCostTest {
             currentSettings, FakeLedgerSpaceRepository(listOf(space, personal)), FakeCategoryRepository(all), FakePendingQueueRepository(),
             FakeAutomationRuleRepository(),
             FakeTransactionRepository(listOf(tx(1, 700_000, 20, 21).copy(transactionDate = System.currentTimeMillis()))),
-            FakeMealRepository(), FakePocketRepository(), FakeKbQuickInquiryRepository(), FakeSharedSyncRepository(),
+            FakeMealRepository(), FakePocketRepository(), FakeSharedSyncRepository(),
             CalculateBudgetSummaryUseCase(), CalculateFixedCostUseCase()
         )
 

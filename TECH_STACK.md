@@ -26,7 +26,7 @@
 - **선정 이유**: `AGP 9.3.3` + `Gradle 9.5` + `Kotlin 2.2.10` 최신 환경에서 Dagger/Hilt의 ASM 바이트코드 변환 및 KSP 버전 결합 이슈를 원천 배제하고, 순수 Kotlin 기반으로 100% 충돌 없이 동작하는 **Koin (`io.insert-koin:koin-androidx-compose`)**을 표준 DI로 채택합니다.
 - **모듈 구성 (`di/AppModule.kt`)**: 4개 모듈을 `appModules` 리스트로 묶어 `HouseholdBookApp`에서 로드합니다.
   - `databaseModule`: `AppDatabase`(Room, `Migrations.ALL` 적용) 및 각 `DAO` 싱글톤
-  - `repositoryModule`: 데이터 소스(`UserPreferencesRepository`, `SecureCredentialManager`, `KbQuickInquiryScraper`, `BackgroundWorkScheduler`, `RemoteSyncManager`)와 `domain/repository` 인터페이스 구현체를 `single` + `bind`로 연결 (예: `singleOf(::RoomPendingQueueRepository) { bind<PendingQueueRepository>() }`, `UserPreferencesRepository` → `SettingsRepository`, `FirebaseSharedSyncRepository` → `SharedSyncRepository`, `AndroidMealWidgetRefresher` → `MealWidgetRefresher`)
+  - `repositoryModule`: 데이터 소스(`UserPreferencesRepository`, `BackgroundWorkScheduler`, `RemoteSyncManager`)와 `domain/repository` 인터페이스 구현체를 `single` + `bind`로 연결 (예: `singleOf(::RoomPendingQueueRepository) { bind<PendingQueueRepository>() }`, `UserPreferencesRepository` → `SettingsRepository`, `FirebaseSharedSyncRepository` → `SharedSyncRepository`, `AndroidMealWidgetRefresher` → `MealWidgetRefresher`)
   - `useCaseModule`: 상태 없는 `domain/usecase` 클래스와 ViewModel용 번들(`PendingQueueUseCases` 등)을 `factoryOf(::...)`로 등록
   - `viewModelModule`: `viewModelOf(::MainViewModel)` (생성자에 UseCase 번들 주입)
 
@@ -44,11 +44,10 @@
     - 검증: `androidTest/.../MigrationTest.kt` (`room-testing`의 `MigrationTestHelper`, 스키마 JSON을 androidTest 에셋으로 포함)
   - 정산 시작일(`billingStartDay`: 1일~28일 또는 말일 `99`) 변경 시에도 데이터 마이그레이션이 필요 없도록, 거래 일시는 항상 `Long` (UTC Epoch Millis)으로 저장하고 `BETWEEN :startMillis AND :endMillis` 범위 쿼리로 집계합니다.
 
-### 2.3. 설정 및 보안 저장소: `DataStore` & `Android Keystore`
+### 2.3. 설정 저장소: `DataStore`
 - **Jetpack DataStore (`androidx.datastore:datastore-preferences`)**:
   - 현재 선택된 장부 공간 ID (`currentSpaceId`), 유저 티어 (`UserTier: FREE / PRO`), 끼니별 집밥 절약 단가 (`아침/점심/저녁/간식 금액`) 등 비민감 설정값을 반응형 `Flow`로 관리합니다.
-- **보안 저장소 (`Android Keystore` + `AES/GCM/NoPadding` Cipher)**:
-  - `[Beta]` KB국민은행 무로그인 빠른조회에 필요한 민감 파라미터(계좌번호, 생년월일, 빠른조회 비밀번호 등)는 평문 저장을 금지하며, `core/security/SecureCredentialManager`를 통해 암호화하여 저장합니다.
+- **백업과 복원 (`data/backup/`)**: `runInTransaction`으로 쓰기를 막고 DB와 `-wal`을 복사해 파일 하나로 합친 뒤, 설정 파일·설명서(`manifest.json`)와 함께 zip으로 저장합니다. 복원은 준비 폴더(`noBackupFilesDir/backup/ready`)에서 검사와 마이그레이션을 마치고, 앱을 다시 열 때 Koin 시작 전에 파일 이름을 바꿔 적용합니다. 추가 라이브러리와 저장소 권한은 쓰지 않습니다.
 
 ### 2.4. UI 및 네비게이션: `Jetpack Compose (Material 3)`
 - **Compose BOM (`2026.02.01`)**:
@@ -62,9 +61,9 @@
   - `TopLevelDestination` enum이 라우트·탭 이름·헤더 제목·아이콘을 묶고, `HouseholdNavHost`(`composable<Route> { }`)가 화면을 연결합니다. 현재 탭은 `currentBackStackEntryAsState()` + `hasRoute()`로 판별해 헤더 제목과 플로팅 캡슐 탭 바(`IosFloatingCapsuleTabBar`) 선택 상태에 반영합니다.
   - 탭 전환(`navigateToTopLevel`)은 `popUpTo(시작 화면) { saveState = true }` + `launchSingleTop` + `restoreState`로 탭별 스크롤 상태를 보존하고, 화면 전환 애니메이션은 `EnterTransition.None`으로 꺼서 기존처럼 즉시 바뀝니다. 홈이 아닌 탭에서 뒤로 가기를 누르면 홈으로 돌아갑니다.
 
-### 2.5. 자동 수집 및 `[Beta]` 은행 무로그인 빠른조회 스택
+### 2.5. 자동 수집 스택
 0. **금융기관 목록 (`domain/model/FinancialInstitutions.kt`)**:
-   - 은행 23곳 + 카드사 3곳의 ID·표시 이름·분류·앱 패키지·문자 별칭·빠른조회 지원 상태를 한곳에서 관리합니다. 패키지 이름은 Google Play 스토어 상세 페이지로 확인했습니다 (2026-10).
+   - 은행 23곳 + 카드사 3곳의 ID·표시 이름·분류·앱 패키지·문자 별칭을 한곳에서 관리합니다. 패키지 이름은 Google Play 스토어 상세 페이지로 확인했습니다 (2026-10).
    - 알림은 패키지로, 문자는 본문 별칭(긴 것부터 비교: `KB국민카드`가 `KB국민`보다 우선)으로 금융기관을 판별하고, `FinancialParserEngine`은 판별된 금융기관 이름만 가맹점명에서 지웁니다.
    - 사용자가 끈 금융기관은 `IngestRawNotificationUseCase`에서 걸러냅니다.
    - 같은 단계에서 알림 출처(앱 패키지 / `sms` / 패키지 없는 예시 알림은 `app:{이름}`)를 `seenSources`에 기록하고, `excludedSourceIds`에 든 출처는 건너뜁니다. 알림 리스너는 실제 앱 이름을 `PackageManager`로 읽으며, Android 11+ 패키지 공개 범위를 위해 `AndroidManifest.xml`의 `<queries>`에 지원 금융 앱 패키지를 선언합니다 (`FinancialInstitutions.kt`와 같게 유지).
@@ -73,16 +72,13 @@
    - Android 프레임워크 기본 API 사용 (`AndroidManifest.xml`에 `BIND_NOTIFICATION_LISTENER_SERVICE` 권한과 함께 등록).
    - 프로세스 종료 후 알림 유실 방지를 위해 `onListenerDisconnected()`에서 `requestRebind()` 호출 필수.
 2. **SMS 수집 (`BroadcastReceiver`)**:
-   - `android.provider.Telephony.SMS_RECEIVED` 인텐트 필터 등록 (`RECEIVE_SMS` 런타임 권한은 사용자가 SMS 수집 옵션을 켰을 때만 요청하여 권한 거부 시에도 앱 알림 수집은 정상 작동하도록 격리).
-3. **`[Beta]` KB국민은행 무로그인 빠른조회 스크래핑 (`OkHttp` + `Jsoup` / `WebView` Fallback)**:
-   - `com.squareup.okhttp3:okhttp`: 빠른조회 페이지 HTTP POST 요청 및 세션/인코딩(`UTF-8` / `EUC-KR`) 처리.
-   - `org.jsoup:jsoup`: 응답 HTML 테이블에서 거래일시, 출금액, 입금액, 잔액, 적요를 추출.
-   - 은행별 연동은 `data/ingestion/kbquick/QuickInquiryProvider.kt` 인터페이스로 추상화하고, `KbQuickInquiryRepositoryImpl`이 저장된 자격증명의 `institutionId`에 맞는 provider를 골라 실행합니다 (현재 `KbQuickInquiryScraper`만 등록). 금융사 웹페이지의 보안 스크립트나 동적 렌더링 변경에 대응해야 하면 Headless `WebView` 기반 provider로 교체할 수 있습니다.
-   - 자격증명 모델은 `QuickInquiryCredentials`(은행 ID + 계좌번호 + 생년월일 + 비밀번호 4자리)이며, 은행 ID는 평문, 나머지는 Keystore AES/GCM으로 암호화해 저장합니다.
+   - `android.provider.Telephony.SMS_RECEIVED` 인텐트 필터 등록 (`RECEIVE_SMS` 런타임 권한은 사용자가 SMS 수집 옵션을 켰을 때만 요청하여 권한 거부 시에도 앱 알림 수집은 정상 작동하도록 격리). 권한과 리시버는 `app/src/debug/AndroidManifest.xml`에만 있어 출시 빌드에는 들어가지 않습니다.
+3. **은행 빠른조회(삭제됨)**: 2026-12-30에 코드와 OkHttp·Jsoup을 모두 뺐습니다. `RemovedBankInquiryCleaner`가 앱을 켤 때 예전 버전이 남긴 계좌 정보·암호화 키·예약 작업을 지웁니다.
 
 ### 2.6. Pro 티어 멀티유저 동기화 및 백그라운드 작업
 1. **현재 동기화 방식 (`data/sync/RemoteSyncManager.kt`)**:
    - 거래 저장·취소·삭제 직후 `syncIfEligible()`을 호출해 `PRO` + 공유 활성화 상태일 때만 Firestore에 반영합니다.
+   - 평소에는 `PENDING_UPLOAD`만 올립니다. 공통 생활비 전체는 공유 장부에 새로 연결되는 순간에만 `updateShareConfig`가 올릴 대상으로 표시합니다. 거래마다 Firestore 트랜잭션으로 서버의 `updatedAt`을 확인해, 상대가 더 나중에 고친 내역은 덮어쓰지 않습니다 (`shouldUploadShared`).
    - 업로드 대상은 **`공통 생활비` 공간의 `PENDING_UPLOAD` 내역뿐**이며, `PENDING_DELETE` 내역은 원격 문서를 지운 뒤 로컬에서 제거합니다.
    - `shared_spaces/{inviteCode}/transactions`에 `SnapshotListener`를 연결해 상대방 변경(추가·수정·삭제)을 Room에 반영합니다. 충돌은 `updatedAt` 기준 LWW(Last-Write-Wins)로 해결합니다.
    - 초대번호는 `generateInviteCode()`가 `SecureRandom`으로 `HB-XXXX-XXXX` 형식(31자 × 8자리)을 발급합니다.
@@ -98,9 +94,8 @@
 2. **WorkManager (`androidx.work:work-runtime-ktx`) — `data/work/`**:
    - `BackgroundWorkScheduler`(Koin single)가 모든 예약을 담당합니다.
    - `SyncWorker`: `syncIfEligible()`이 오프라인 등 일시적 오류로 실패하면 `NetworkType.CONNECTED` 조건의 1회 작업(`household_shared_sync_once`, KEEP, 지수 백오프 30초)을 예약해 인터넷 연결 즉시 `PENDING_UPLOAD / PENDING_DELETE`를 반영합니다. 놓친 변경 보정을 위해 6시간 주기 작업(`household_shared_sync_periodic`)도 앱 시작 시 등록합니다. 혼자 쓰기·로그인 안 됨 등 재시도로 해결되지 않는 경우는 바로 종료하고, 최대 8회까지만 재시도합니다.
-   - `QuickInquiryWorker`: 설정의 **KB 계좌 내역 자동 불러오기 [Beta]**를 켜면 3/6/12/24시간 주기(`household_kb_quick_inquiry`, UPDATE)로 빠른조회를 실행해 신규 내역을 대기 큐에 적재합니다. 계좌 정보가 없으면 켤 수 없고, 실패 시 3회까지 재시도합니다.
    - `CsvExportWorker`: CSV 예약 저장. 다음 저장 시각까지 기다리는 1회 작업(`household_csv_export`)이 실행된 뒤 스스로 다음 작업을 이어 붙입니다(APPEND_OR_REPLACE). 설정을 바꾸면 REPLACE, 앱 시작 때는 KEEP으로 빠진 예약만 채웁니다. 정확한 알람 권한을 쓰지 않아 절전 중에는 늦게 실행될 수 있습니다.
-   - Worker는 `KoinComponent`로 UseCase를 주입받습니다 (기본 WorkerFactory 사용): `SyncWorker` → `SyncPendingSharedChangesUseCase`, `QuickInquiryWorker` → `IsKbAutoInquiryReadyUseCase` + `RunKbQuickInquiryUseCase`. 알림 리스너·SMS 리시버는 `IngestRawNotificationUseCase`, 위젯은 `RecordHomeCookedMealUseCase`·`GetMealWidgetSummaryUseCase`를 사용합니다.
+   - Worker는 `KoinComponent`로 UseCase를 주입받습니다 (기본 WorkerFactory 사용): `SyncWorker` → `SyncPendingSharedChangesUseCase`. 알림 리스너·SMS 리시버는 `IngestRawNotificationUseCase`, 위젯은 `RecordHomeCookedMealUseCase`·`GetMealWidgetSummaryUseCase`를 사용합니다.
 3. **Firebase 연동 및 빌드 독립성**:
    - `app/google-services.json`이 있을 때만 `com.google.gms.google-services` 플러그인을 적용합니다 (`app/build.gradle.kts`).
    - 런타임에는 `RemoteSyncManager.isFirebaseConfigured()`로 Firebase 초기화 여부를 확인하고, 설정이 없으면 로컬 전용으로 동작합니다. (별도 `RemoteSyncDataSource` 인터페이스 분리는 예정)
@@ -121,7 +116,7 @@
    - 도메인 인터페이스 `AppNotifier`(보내기)·`AlertStateRepository`(언제 보냈는지, DataStore `household_alert_state`) + Android 구현 `AndroidAppNotifier`·`AlertStateDataStore`. 판단 로직은 `domain/usecase/AlertUseCases.kt` (JVM 단위 테스트).
    - 새 결제: `IngestRawNotificationUseCase`가 대기 큐에 넣은 직후 알림. 버튼은 `NotificationActionReceiver`(goAsync) → `QuickSavePendingUseCase` → `ApprovePendingItemUseCase`.
    - 앱 프로세스가 살아 있는 동안 `HouseholdBookApp`에서 시작하는 감시: `BudgetAlertMonitor`(공간별 이번 주기 거래 Flow → `CheckBudgetAlertUseCase`, 한 시간마다 주기 재계산), `PendingAlertCleaner`(대기 목록에서 사라진 항목의 알림 삭제).
-   - `StatusCheckWorker`(12시간, WorkManager)가 알림 읽기 권한을 확인 → `CheckCollectionStatusUseCase`. `MainActivity.onResume`에서도 같은 확인(알림 없이 기록만). `QuickInquiryWorker`는 결과를 `RecordBankInquiryResultUseCase`에 기록.
+   - `StatusCheckWorker`(12시간, WorkManager)가 알림 읽기 권한을 확인 → `CheckCollectionStatusUseCase`. `MainActivity.onResume`에서도 같은 확인(알림 없이 기록만).
    - 알림을 누르면 `MainActivity`(singleTop)가 `open_tab` 값으로 대기내역·장부·홈·설정 탭을 엶.
    - `AndroidAppNotifier.canNotify(context, 채널)`: 권한 + 앱 알림 + 채널이 모두 켜져 있어야 보냄. `notifyBudget`·`notifyCollectionStopped`는 실제로 보냈는지 돌려주고, 판단 로직은 보낸 경우에만 상태를 기록함.
    - 권한 요청은 `HouseholdBookRootScreen`에서 한 번(DataStore `notification_permission_asked`). 이후 `rememberEnableNotifications`는 Android가 창을 다시 띄워 주면 요청, 아니면 알림 설정 화면을 엶.
@@ -147,8 +142,6 @@ koin = "4.1.0"
 coroutines = "1.10.2"
 serializationJson = "1.8.1"
 workManager = "2.10.1"
-okhttp = "4.12.0"
-jsoup = "1.19.1"
 firebaseBom = "33.10.0"
 googleServices = "4.4.2"
 junit = "4.13.2"
@@ -194,10 +187,6 @@ koin-androidx-compose = { group = "io.insert-koin", name = "koin-androidx-compos
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workManager" }
 
-# Network & HTML Scraping ([Beta] KB 무로그인 빠른조회용)
-okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
-jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
-
 # Firebase (Pro 티어 함께 쓰기)
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
@@ -225,8 +214,7 @@ google-services = { id = "com.google.gms.google-services", version.ref = "google
 flowchart LR
     subgraph Ingestion["자동 수집 계층"]
         Noti["앱 푸시 알림 (KB/토스)"]
-        SMS["SMS 문자"]
-        KBWeb["[Beta] KB 빠른조회"]
+        SMS["SMS 문자 (디버그 빌드)"]
     end
 
     subgraph DataLayer["Data Layer (Offline-First)"]
@@ -248,7 +236,6 @@ flowchart LR
 
     Noti --> Parser
     SMS --> Parser
-    KBWeb --> Parser
     Parser -->|"EnqueueParsedDraftUseCase"| UseCases
     QueueUI -->|"수정/분할/승인"| VM
     VM --> UseCases

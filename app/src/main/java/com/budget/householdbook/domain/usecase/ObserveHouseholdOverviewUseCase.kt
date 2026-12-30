@@ -11,13 +11,14 @@ import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.FALLBACK_SHARED_SPACE
 import com.budget.householdbook.domain.model.FixedCost
 import com.budget.householdbook.domain.model.HouseholdOverview
+import com.budget.householdbook.domain.model.SavingSummary
 import com.budget.householdbook.domain.model.SharedPocketSummary
 import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.domain.model.groupedForSpace
+import com.budget.householdbook.domain.model.savingCategories
 import com.budget.householdbook.domain.model.sharedPocketCategories
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
-import com.budget.householdbook.domain.repository.KbQuickInquiryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.MealRepository
 import com.budget.householdbook.domain.repository.PendingQueueRepository
@@ -48,7 +49,6 @@ class ObserveHouseholdOverviewUseCase(
     private val transactionRepository: TransactionRepository,
     private val mealRepository: MealRepository,
     private val pocketRepository: PocketRepository,
-    private val kbRepository: KbQuickInquiryRepository,
     private val sharedSyncRepository: SharedSyncRepository,
     private val calculateBudgetSummary: CalculateBudgetSummaryUseCase,
     private val calculateFixedCost: CalculateFixedCostUseCase
@@ -132,20 +132,26 @@ class ObserveHouseholdOverviewUseCase(
             .distinctUntilChanged()
             .flatMapLatest { rootId ->
                 if (rootId == null) flowOf(emptyList())
-                else transactionRepository.observeTransactionsInCategory(AppDatabase.SPACE_ID_SHARED, rootId)
+                else transactionRepository.observeTransactionsInCategories(AppDatabase.SPACE_ID_SHARED, listOf(rootId))
+            }
+        // 저축도 모은 돈 전체를 셈
+        val savingFlow = categoriesFlow
+            .map { it.savingCategories().moveIds }
+            .distinctUntilChanged()
+            .flatMapLatest { ids ->
+                if (ids.isEmpty()) flowOf(emptyList())
+                else transactionRepository.observeTransactionsInCategories(AppDatabase.SPACE_ID_SHARED, ids)
             }
 
         return combine(
             periodDataFlow,
-            combine(categoriesFlow, sharedPocketFlow) { categories, pocketTxs -> categories to pocketTxs },
+            combine(categoriesFlow, sharedPocketFlow, savingFlow) { categories, pocketTxs, savingTxs -> Triple(categories, pocketTxs, savingTxs) },
             pendingQueueRepository.observePendingQueue(),
             combine(ruleRepository.observeIgnoredKeywords(), ruleRepository.observeMerchantRules()) { ignored, merchants ->
                 ignored to merchants
             },
-            combine(kbRepository.credentialsFlow, sharedSyncRepository.syncStatusMessage) { creds, syncMsg ->
-                creds to syncMsg
-            }
-        ) { data, (allCategories, sharedPocketTxs), pendingQueue, (ignoredKeywords, merchantRules), (kbCreds, syncMsg) ->
+            sharedSyncRepository.syncStatusMessage
+        ) { data, (allCategories, sharedPocketTxs, savingTxs), pendingQueue, (ignoredKeywords, merchantRules), syncMsg ->
             val (ctx, txs, meals, pocket) = data
             val groupsBySpace = ctx.spaces.associate { space -> space.id to allCategories.groupedForSpace(space.id) }
 
@@ -163,7 +169,6 @@ class ObserveHouseholdOverviewUseCase(
                 transactions = txs,
                 mealLogs = meals,
                 ignoredKeywords = ignoredKeywords,
-                kbCredentials = kbCreds,
                 syncStatusMessage = syncMsg,
                 budget = calculateBudgetSummary(
                     space = ctx.currentSpace,
@@ -183,6 +188,11 @@ class ObserveHouseholdOverviewUseCase(
                     summarizeSharedPocket(sharedPocketTxs, allCategories, ctx.period)
                 } else {
                     SharedPocketSummary()
+                },
+                saving = if (ctx.currentSpace.type == SpaceType.SHARED) {
+                    summarizeSaving(savingTxs, allCategories, merchantRules, ctx.period)
+                } else {
+                    SavingSummary()
                 },
                 pocketEntries = pocket,
                 totalMealCount = meals.sumOf { it.count },

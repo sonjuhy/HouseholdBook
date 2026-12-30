@@ -7,7 +7,7 @@ import com.budget.householdbook.domain.model.TransactionType
 import java.security.MessageDigest
 
 /**
- * 알림/문자/빠른조회로부터 1차 파싱된 거래 초안 데이터
+ * 알림/문자로부터 1차 파싱된 거래 초안 데이터
  */
 data class ParsedNotificationDraft(
     val sourceType: IngestionSource,

@@ -21,6 +21,12 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
+/** [item]으로 미리 고르도록 적어둔 결제 이름 (적은 순서) */
+internal fun List<MerchantCategoryRuleEntity>.paymentNamesOf(item: CategoryEntity): List<String> =
+    filter { it.targetSpaceId == AppDatabase.SPACE_ID_SHARED && it.subCategoryId == item.id }
+        .sortedBy { it.id }
+        .map { it.merchantKeyword }
+
 /**
  * 고정비 항목별로 쓴 금액과 월별 합계 (순수 함수)
  * @param periods 오래된 달부터, 마지막이 보고 있는 달
@@ -64,10 +70,7 @@ class CalculateFixedCostUseCase {
                 usualDay = if (spent.isNotEmpty()) null else {
                     before.filter { itemIdOf(it) == category.id }.maxByOrNull { it.transactionDate }?.let { dateOf(it).dayOfMonth }
                 },
-                paymentNames = merchantRules
-                    .filter { it.targetSpaceId == AppDatabase.SPACE_ID_SHARED && it.subCategoryId == category.id }
-                    .sortedBy { it.id }
-                    .map { it.merchantKeyword }
+                paymentNames = merchantRules.paymentNamesOf(category)
             )
         }
         val total = current.sumOf { it.amount }
@@ -88,14 +91,17 @@ class CalculateFixedCostUseCase {
     }
 }
 
-enum class SaveFixedCostItemResult { SAVED, BLANK_NAME, DUPLICATE_NAME, NOT_FOUND }
+/** 항목을 직접 정해 두 사람이 함께 쓰는 영역 */
+enum class SharedItemKind(val label: String) { FIXED("고정비"), SAVING("저축") }
+
+enum class SaveSharedItemResult { SAVED, BLANK_NAME, DUPLICATE_NAME, NOT_FOUND }
 
 /**
- * 고정비 항목 추가·수정
- * - 처음 추가할 때 '고정비' 대분류를 만듦 (지워져 있었으면 되살림)
+ * 고정비·저축 항목 추가·수정
+ * - 처음 추가할 때 그 영역의 대분류를 만듦 (지워져 있었으면 되살림)
  * - 결제 이름은 가맹점 학습 규칙으로 저장해, 그 결제가 들어오면 이 항목으로 미리 고름
  */
-class SaveFixedCostItemUseCase(
+class SaveSharedItemUseCase(
     private val categoryRepository: CategoryRepository,
     private val ruleRepository: AutomationRuleRepository,
     private val addCategory: AddCategoryUseCase,
@@ -106,25 +112,29 @@ class SaveFixedCostItemUseCase(
         name: String,
         emoji: String,
         paymentNames: List<String>,
-        nowMillis: Long = System.currentTimeMillis()
-    ): SaveFixedCostItemResult {
+        nowMillis: Long = System.currentTimeMillis(),
+        kind: SharedItemKind = SharedItemKind.FIXED
+    ): SaveSharedItemResult {
         val cleanName = name.trim().take(MAX_CATEGORY_NAME_LENGTH)
-        if (cleanName.isBlank()) return SaveFixedCostItemResult.BLANK_NAME
+        if (cleanName.isBlank()) return SaveSharedItemResult.BLANK_NAME
 
         val item = if (itemId == null) {
-            val root = ensureRoot(nowMillis)
-            when (addCategory(root.spaceId, root.id, TransactionType.EXPENSE, cleanName, emoji, root.colorHex, nowMillis)) {
+            val root = when (kind) {
+                SharedItemKind.FIXED -> ensureFixedCostRoot(nowMillis)
+                SharedItemKind.SAVING -> categoryRepository.ensureSavingRoot(nowMillis)
+            }
+            when (addCategory(root.spaceId, root.id, root.transactionType, cleanName, emoji, root.colorHex, nowMillis)) {
                 AddCategoryResult.ADDED -> Unit
-                AddCategoryResult.DUPLICATE_NAME -> return SaveFixedCostItemResult.DUPLICATE_NAME
-                AddCategoryResult.BLANK_NAME -> return SaveFixedCostItemResult.BLANK_NAME
-                AddCategoryResult.PARENT_NOT_FOUND -> return SaveFixedCostItemResult.NOT_FOUND
+                AddCategoryResult.DUPLICATE_NAME -> return SaveSharedItemResult.DUPLICATE_NAME
+                AddCategoryResult.BLANK_NAME -> return SaveSharedItemResult.BLANK_NAME
+                AddCategoryResult.PARENT_NOT_FOUND -> return SaveSharedItemResult.NOT_FOUND
             }
             sharedCategories().first { it.parentId == root.id && it.name == cleanName }
         } else {
             val shared = sharedCategories()
-            val existing = shared.firstOrNull { it.id == itemId } ?: return SaveFixedCostItemResult.NOT_FOUND
+            val existing = shared.firstOrNull { it.id == itemId } ?: return SaveSharedItemResult.NOT_FOUND
             if (shared.any { it.id != itemId && it.parentId == existing.parentId && it.name.equals(cleanName, ignoreCase = true) }) {
-                return SaveFixedCostItemResult.DUPLICATE_NAME
+                return SaveSharedItemResult.DUPLICATE_NAME
             }
             val updated = existing.copy(name = cleanName, emoji = emoji.trim().ifBlank { existing.emoji })
             if (updated != existing) updateCategory(updated, nowMillis)
@@ -132,7 +142,7 @@ class SaveFixedCostItemUseCase(
         }
 
         savePaymentNames(item, paymentNames)
-        return SaveFixedCostItemResult.SAVED
+        return SaveSharedItemResult.SAVED
     }
 
     private suspend fun savePaymentNames(item: CategoryEntity, paymentNames: List<String>) {
@@ -154,7 +164,7 @@ class SaveFixedCostItemUseCase(
         }
     }
 
-    private suspend fun ensureRoot(nowMillis: Long): CategoryEntity {
+    private suspend fun ensureFixedCostRoot(nowMillis: Long): CategoryEntity {
         val shared = sharedCategories()
         val roots = shared.filter { it.isFixedCostRoot() }
         (roots.firstOrNull { it.remoteId == FixedCost.ROOT_REMOTE_ID } ?: roots.firstOrNull())?.let { return it }
@@ -187,8 +197,8 @@ class SaveFixedCostItemUseCase(
     private suspend fun sharedCategories() = categoryRepository.getCategoriesBySpaceOnce(AppDatabase.SPACE_ID_SHARED)
 }
 
-/** 고정비 항목 삭제: 이미 쓴 금액은 고정비 합계에 '그 외'로 남고, 결제 이름은 더 이상 고정비로 고르지 않음 */
-class DeleteFixedCostItemUseCase(
+/** 고정비·저축 항목 삭제: 이미 저장한 금액은 '그 외'로 남고, 결제 이름은 더 이상 이 항목으로 고르지 않음 */
+class DeleteSharedItemUseCase(
     private val ruleRepository: AutomationRuleRepository,
     private val deleteCategory: DeleteCategoryUseCase
 ) {

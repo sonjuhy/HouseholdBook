@@ -42,6 +42,7 @@ import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
 import com.budget.householdbook.domain.model.CategoryGroup
 import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.domain.model.isFixedCostRoot
+import com.budget.householdbook.domain.model.isSavingRoot
 import com.budget.householdbook.domain.model.isSharedPocketRoot
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.ui.shortLabel
@@ -81,8 +82,9 @@ fun CategoryManagementSection(
 ) {
     var selectedSpaceId by rememberSaveable { mutableStateOf(initialSpaceId) }
     val selectedSpace = spaces.firstOrNull { it.id == selectedSpaceId } ?: spaces.firstOrNull() ?: return
-    // 고정비 항목은 홈 > 생활비 > 고정비에서 따로 정하고, 공용 비상금 분류는 앱이 관리함
-    val groups = categoryGroupsBySpace[selectedSpace.id].orEmpty().filterNot { it.parent.isFixedCostRoot() || it.parent.isSharedPocketRoot() }
+    // 고정비 항목은 홈 > 생활비 > 고정비에서, 저축 항목은 홈 > 생활비 > 저축에서 정하고, 공용 비상금 분류는 앱이 관리함
+    val groups = categoryGroupsBySpace[selectedSpace.id].orEmpty()
+        .filterNot { it.parent.isFixedCostRoot() || it.parent.isSharedPocketRoot() || it.parent.isSavingRoot() }
 
     var addingParent by remember { mutableStateOf(false) }
     var addingSubForParent by remember { mutableStateOf<CategoryEntity?>(null) }

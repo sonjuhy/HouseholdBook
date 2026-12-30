@@ -264,35 +264,4 @@ class AlertUseCasesTest {
         check(notificationAccessEnabled = false, notify = true)
         assertEquals(listOf(CollectionStopReason.NOTIFICATION_ACCESS_OFF), notifier.stopped)
     }
-
-    @Test
-    fun `알림이 꺼져 은행 실패 알림을 못 보냈으면 켠 뒤 다음 실패 때 보낸다`() = runTest {
-        val record = RecordBankInquiryResultUseCase(alertState, notifier)
-
-        notifier.canDeliver = false
-        repeat(3) { record(success = false) }
-        assertEquals(3, alertState.collection.bankInquiryFailures)
-        assertFalse(alertState.collection.bankInquiryAlertSent)
-
-        notifier.canDeliver = true
-        repeat(2) { record(success = false) }
-        assertEquals(listOf(CollectionStopReason.BANK_INQUIRY_FAILING), notifier.stopped)
-    }
-
-    @Test
-    fun `은행 자동 불러오기가 연속 3회 실패하면 한 번 알리고, 성공하면 처음부터 센다`() = runTest {
-        val record = RecordBankInquiryResultUseCase(alertState, notifier)
-
-        repeat(2) { record(success = false) }
-        assertTrue(notifier.stopped.isEmpty())
-        record(success = false)
-        record(success = false)
-        assertEquals(listOf(CollectionStopReason.BANK_INQUIRY_FAILING), notifier.stopped)
-
-        record(success = true)
-        assertEquals(0, alertState.collection.bankInquiryFailures)
-        assertTrue(CollectionStopReason.BANK_INQUIRY_FAILING in notifier.canceledStops)
-        repeat(3) { record(success = false) }
-        assertEquals(2, notifier.stopped.size)
-    }
 }

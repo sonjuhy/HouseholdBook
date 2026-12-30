@@ -9,7 +9,7 @@
 
 ## 1. 프로젝트 개요 및 유저 티어 정책 (Project Overview & User Tiers)
 
-**HouseholdBook**은 개인의 용돈과 다수 인원이 함께 사용하는 **공통 생활비**를 분리·통합 관리하고, 금융 앱 알림/SMS 및 KB국민은행 빠른조회 등을 통해 수집된 지출·수입 내역을 **대기 큐(Pending Queue)**에서 검수 후 등록하며, **전체 목표 예산 대비 잔여 금액 추적** 및 **집밥(직접 해먹은 끼니) 절약 금액 카운트** 기능을 제공하는 안드로이드 애플리케이션입니다.
+**HouseholdBook**은 개인의 용돈과 다수 인원이 함께 사용하는 **공통 생활비**를 분리·통합 관리하고, 금융 앱 알림 등을 통해 수집된 지출·수입 내역을 **대기 큐(Pending Queue)**에서 검수 후 등록하며, **전체 목표 예산 대비 잔여 금액 추적** 및 **집밥(직접 해먹은 끼니) 절약 금액 카운트** 기능을 제공하는 안드로이드 애플리케이션입니다.
 
 - **Package Name**: `com.budget.householdbook`
 - **Target Platform**: Android (`minSdk = 26`, `targetSdk = 37`, `compileSdk = 37`, `Java 17`)
@@ -36,11 +36,11 @@
 AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정확히 준수해야 합니다.
 
 ### 2.1. 자동 수집 파이프라인 (Auto-Ingestion Pipeline)
-수집 경로는 **1순위(기본 실시간 수집)**와 **2순위(Beta 빠른조회 수집)**로 구분합니다.
+금융 앱의 푸시 알림을 읽습니다. 문자(SMS) 읽기는 개발용(디버그) 빌드에만 있습니다. 은행 계좌를 직접 조회하는 기능(빠른조회)은 2026-12-30에 삭제했습니다.
 
-1. **[1순위 - 기본] 실시간 푸시 알림 및 SMS 파싱**:
+1. **실시간 푸시 알림 및 SMS 파싱**:
    - **앱 푸시 알림 (`NotificationListenerService`)**: 아래 금융기관 앱의 푸시 알림을 실시간 감지 및 분류합니다. 목록에 없는 앱도 패키지 이름에 `bank`·`card`·`pay`·`toss`가 들어가면 `그 외 금융 앱`으로 읽습니다.
-   - **문자 메시지 (`BroadcastReceiver`)**: 카드 승인/취소 및 은행 입출금 SMS/LMS 텍스트를 감지하고, 본문의 금융기관 이름으로 은행·카드사를 판별합니다.
+   - **문자 메시지 (`BroadcastReceiver`)**: 카드 승인/취소 및 은행 입출금 SMS/LMS 텍스트를 감지하고, 본문의 금융기관 이름으로 은행·카드사를 판별합니다. 문자 권한과 리시버는 `app/src/debug/AndroidManifest.xml`에만 있어 Google Play용 빌드에서는 동작하지 않고, 화면의 문자 버튼도 숨깁니다 (`SmsCapture.isAvailable`).
    - **지원 금융기관 (`domain/model/FinancialInstitutions.kt`, 앱 패키지는 Play 스토어에서 확인)**:
 
      | 분류 | 금융기관 |
@@ -55,12 +55,9 @@ AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정
    - **앱별 알림 제외**: 같은 결제가 카드 앱·은행 앱·문자에서 모두 오는 경우를 위해, 실제로 금융 알림을 보낸 앱(과 문자)을 설정 > `앱별 알림 제외`에 모아 보여주고 앱 단위로 끌 수 있습니다 (`excludedSourceIds`, 출처 ID = 앱 패키지 / 문자는 `sms`). 대기내역 삭제 다이얼로그에서도 `앞으로 '앱 이름' 알림은 읽지 않기`로 바로 끌 수 있습니다.
    - **같은 결제 알림 자동 거르기** (기본 켜짐, `DuplicateAlertDetector`): 서로 다른 출처에서 **3분 이내 · 같은 금액 · 같은 방향(지출/수입, 결제/취소)** 알림이 오고 가맹점이 비슷하거나(정규화 비교) 한쪽이 가맹점을 알 수 없는 알림이면 처음 들어온 것만 남깁니다. 같은 출처에서 연달아 온 같은 금액은 실제 두 번 결제일 수 있어 거르지 않습니다.
    - **새 알림 내역을 담을 공간**: 가맹점 학습 규칙 > 설정의 기본 공간(`보던 공간 | 공통 생활비 | 내 용돈`) > 마지막으로 보던 공간 순으로 추천 공간을 정합니다. 가맹점 규칙이 여러 개 맞으면 **가장 최근에 학습한 규칙**을 씁니다 (첫 실행 때 만든 기본 규칙이 사용자의 나중 선택을 덮지 않도록).
-2. **[2순위 - Beta 기능] 은행 계좌 무로그인 빠른조회 (`QuickInquiryProvider`)**:
-   - UI 상에 **`[Beta]`** 배지를 붙여 제공하는 기능이며, 설정 > `계좌 빠른조회 등록`에서 은행을 먼저 고릅니다.
-   - 은행별 상태: **KB국민은행 `빠른조회` = 앱 연동 지원**, 신한(간편조회)·우리(스피드계좌조회)·하나·SC제일·씨티·NH농협·IBK기업·KDB산업·수협·지방은행·새마을금고·신협·우체국 = 은행은 서비스를 제공하지만 **앱 연동 준비 중**(다이얼로그에 서비스 이름과 은행 등록 위치 안내), 인터넷은행·지역농축협 = **서비스 없음**(알림 수집으로 대체).
-   - 은행을 추가하려면 `QuickInquiryProvider`를 구현해 `di/AppModule.kt`의 provider 목록에 넣고 해당 은행의 `quickInquiry.status`를 `SUPPORTED_BETA`로 바꿉니다.
-   - KB국민은행의 **무로그인 빠른조회 웹페이지**를 대상으로 사용자가 사전 등록한 조회 정보(계좌번호, 생년월일, 빠른조회 비밀번호 등 — 암호화 저장)를 이용해 최근 입출금 내역을 긁어옵니다.
-   - 스크래핑된 내역은 고유 해시(`dedupHash`: 거래일시 + 입출금액 + 잔액 + 적요)를 생성하여 이미 수집된 내역과 비교한 뒤, **신규 내역만 등록 대기 큐(`PendingQueue`)에 추가**합니다.
+2. **알림 읽기 동의**:
+   - 알림 읽기 권한이 꺼져 있을 때 켜는 버튼을 누르면, Android 설정을 열기 전에 무엇을 수집하고 어디에 저장·공유하는지 알리고 동의를 받습니다 (`NotificationAccessDisclosureDialog`). 바깥을 누르거나 뒤로 가면 동의하지 않은 것으로 처리합니다. 알림 읽기 설정을 여는 새 버튼을 만들 때도 `rememberOpenNotificationAccess()`를 씁니다.
+   - 수집·저장·공유하는 정보가 바뀌면 `ui/settings/PrivacyPolicy.kt`, `docs/privacy-policy.html`, 동의 창 문구, Play Console의 데이터 보안 답변(`store/PLAY_STORE_GUIDE.md`)을 함께 고칩니다.
 
 ### 2.2. 등록 대기 큐 (`PendingTransactionQueue`) 및 3대 예외 처리 규칙
 > **검수 중 선택 저장 원칙**: 대기 카드에서 고른 공간·유형(이체 제외)·분류는 화면 상태가 아니라 대기 항목(`suggestedSpaceId`, `parsedType`, `suggestedCategoryId`, `suggestedSubCategoryId`)에 즉시 저장합니다 (`UpdatePendingClassificationUseCase`). 그래야 일괄 승인·수정·목록 스크롤 후에도 고른 값이 유지됩니다. 공간을 바꾸면 카테고리도 그 공간 것으로 맞춥니다 (`CategoryDefaults`).
@@ -103,7 +100,7 @@ AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정
 ### 2.2-1. 휴대폰 알림 (1차: 새 결제 · 예산 · 자동 기록 멈춤)
 사용자가 무언가를 해야 할 때만 알림을 보냅니다 (저장 완료 같은 확인은 화면 안 스낵바).
 1. **새 결제 대기**: 결제 알림·문자가 대기내역에 들어오면 `가게 이름 / -5,800원 · 어디에 저장할까요?` 알림. `[공용에 저장] [개인에 저장]` 버튼으로 앱을 열지 않고 저장 (분류: 추천 공간이면 추천 분류 → 그 공간에서 이 가게로 배운 분류 → 그 공간의 첫 분류). 결제 취소·내 계좌 이체는 버튼 없이 앱에서 확인. 2건 이상이면 `확인할 결제 N건`으로 묶고, 앱에서 처리한 항목의 알림은 자동으로 지움. 백그라운드 은행 불러오기는 `새 결제 N건` 한 번.
-2. **예산 80% · 100%**: 쓸 수 있는 금액(목표 예산 + 이번 주기 수입 - 비상금으로 옮긴 금액) 기준, 목표 예산이 없으면 알리지 않음. 공간마다 정산 주기마다 단계별로 한 번 (`예산의 80%를 썼어요 · 남은 예산 · 하루 쓸 수 있는 금액`, `예산을 넘었어요`). 거래가 어디서 바뀌든(알림 버튼 저장, 대기내역, 직접 입력, 수정, 함께 쓰는 멤버의 기록) 확인.
+2. **예산 80% · 100%**: 쓸 수 있는 금액(목표 예산 + 이번 주기 수입 - 비상금·저축으로 옮긴 금액) 기준, 목표 예산이 없으면 알리지 않음. 공간마다 정산 주기마다 단계별로 한 번 (`예산의 80%를 썼어요 · 남은 예산 · 하루 쓸 수 있는 금액`, `예산을 넘었어요`). 거래가 어디서 바뀌든(알림 버튼 저장, 대기내역, 직접 입력, 수정, 함께 쓰는 멤버의 기록) 확인.
 3. **자동 기록 멈춤**: 결제 알림 읽기 권한을 쓰다가 꺼지면 12시간마다 확인해 한 번 알림(누르면 권한 설정), 은행 계좌 자동 불러오기가 연속 3회 실패하면 한 번 알림. 다시 켜지거나 성공하면 알림을 지움.
 - 채널: `새 결제` / `예산` / `자동 기록 상태` (Android 설정에서 종류별로 끄기). 금액·가게 이름은 잠금화면에서 숨김.
 - 알림 권한(Android 13+)은 튜토리얼 뒤 홈에 처음 들어올 때 한 번 묻습니다 (이미 쓰던 사람도 업데이트 후 한 번). 거절하면 대기내역의 `새 결제 알림 켜기`나 설정 > 알림 > `알림 켜기`로 켭니다.
@@ -150,8 +147,9 @@ AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정
    - 대시보드 상단에서 즉시 확인할 수 있는 핵심 지표:
      - **목표 금액 (`targetBudgetAmount`)**
      - **현재까지 쓴 금액 (`spentAmount`)**
-     - **이번 주기 수입 (`incomeAmount`)**: 들어온 수입만큼 쓸 수 있는 금액이 늘어납니다 (`availableAmount = targetBudgetAmount + incomeAmount - movedToPocketAmount`). 수입이 있을 때만 표시
+     - **이번 주기 수입 (`incomeAmount`)**: 들어온 수입만큼 쓸 수 있는 금액이 늘어납니다 (`availableAmount = targetBudgetAmount + incomeAmount - movedToPocketAmount - movedToSavingAmount`). 수입이 있을 때만 표시
      - **비상금으로 옮긴 금액 (`movedToPocketAmount`)**: 개인 용돈은 내 비상금, 공통 생활비는 공용 비상금과 오간 돈. 지출·수입으로 세지 않고 쓸 수 있는 금액에서 뺍니다. 비상금에서 받은 돈이 더 많으면 음수(`비상금에서 받음`). 0이 아닐 때만 표시
+     - **저축으로 옮긴 금액 (`movedToSavingAmount`)**: 공통 생활비에서 `생활비에서` 저축한 돈. 비상금으로 옮긴 금액과 같은 방식으로 빼고 따로 표시
      - **남은 금액 (`remainingAmount = availableAmount - spentAmount`)** 및 소진율(`spentAmount ÷ availableAmount`) 프로그레스 바 (초과 시 초과 금액 경고 표시)
      - **오늘 권장 지출액** (`남은 금액 ÷ 정산일까지 남은 일수`)
 2. **사용자 지정 월 기준일 (`billingStartDay`)**:
@@ -168,6 +166,12 @@ AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정
      - 직전 기간은 매일이면 어제, 매주면 지난 7일, 매월이면 끝난 지난 정산 달입니다. 고른 날이 없는 달은 그 달의 마지막 날에 저장합니다.
      - 날짜·기간 계산은 모두 `CsvSchedule`(순수 코드)에 있습니다. `handledUntil`로 어디까지 저장했는지 기억해, 휴대폰이 꺼져 놓친 예약은 원래 날짜의 파일로 나중에 저장합니다 (직전 기간은 최근 31개까지, 나머지는 마지막 하나).
      - 폴더는 폴더 선택 창에서 고른 곳에만 쓰며(저장소 권한 없음), 같은 이름의 파일은 새 내용으로 바꿉니다. 저장하지 못하면 `자동 기록 상태` 알림을 한 번 보내고 다음 예약 때 다시 저장합니다.
+4. **백업과 복원 (설정 > 백업과 복원)**:
+   - 장부 DB와 설정을 zip 파일 하나(`가계부_백업_날짜_시각.zip`)로 저장하고, 새로 설치한 앱이나 다른 휴대폰에서 불러옵니다. 저장 창·열기 창에서 고른 파일만 읽고 씁니다.
+   - 구글 로그인 정보와 초대번호는 파일에 넣지 않습니다. CSV 예약 저장, 알림 이력, 휴대폰 권한은 옮기지 않습니다.
+   - 함께 쓰던 공통 생활비는 이미 서버에 있는 거래를 복원하지 않고, 로그인한 뒤 다시 받습니다. 백업한 뒤 상대가 고치거나 지운 거래를 예전 내용으로 되살리지 않기 위해서입니다. 아직 올리지 못한 거래는 파일에서 복원합니다. 혼자 쓰던 장부는 전부 복원합니다.
+   - 순서: 파일 검사(형식·버전·손상·건수) → 이전 버전 DB면 마이그레이션 → 준비 폴더에 저장 → 로그아웃 → 앱 다시 열기 → **Koin 시작 전에** 파일 교체(`PendingRestore`). 검사에 실패하면 지금 기록은 그대로입니다.
+   - DB 버전을 올리면 `AppDatabase.VERSION`과 `Migrations.ALL`만 맞추면 예전 백업도 복원됩니다. 파일 형식을 바꾸면 `BackupManifest.FORMAT`을 올립니다.
 
 ### 2.5-1. 내 비상금 (Second Pocket)
 1. **월과 상관없는 하나의 주머니**: 잔액 = 전체 넣기 - 전체 꺼내기. 월 기준일이 바뀌어도 새로 시작하지 않으며, 목표 금액은 없습니다.
@@ -176,17 +180,18 @@ AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정
 4. **화면**: 홈 상단이 `용돈 | 생활비 | 내 비상금` 세 칸이 되고, 다른 탭은 장부 두 칸 그대로입니다. 직접 꺼낼 때는 잔액보다 많이 꺼낼 수 없습니다.
 
 ### 2.5-2. 지출·수입 분석 (장부 탭 > 분석)
-1. **조건**: 유형(지출/수입), 기간(`이번 달`·`3개월`(기본)·`6개월`·`직접`, 정산 주기 단위로 36개월 전까지), 가게 이름·메모 검색어. 지금 보고 있는 장부만 계산합니다.
+1. **조건**: 유형(지출/수입, 공통 생활비는 저축도), 기간(`이번 달`·`3개월`(기본)·`6개월`·`직접`, 정산 주기 단위로 36개월 전까지), 가게 이름·메모 검색어. 지금 보고 있는 장부만 계산합니다.
 2. **여러 달**: 월별 막대그래프 + 분류 목록. 분류를 고르면 그래프와 합계가 그 분류로 바뀝니다. **막대를 누르면 그 달 보기로 넘어가고**, 뒤로 가면 월별 비교로 돌아옵니다.
 3. **한 달** (`이번 달`, 누른 달, `직접`에서 한 달만 고른 경우): 도넛(금액이 큰 5개 + 그 외) + 분류별 금액·비율·증감 목록. 분류를 누르면 세부 분류가 펼쳐집니다.
 4. **지난 기간과 비교**: 바로 앞의 같은 개수의 정산 주기. 이번 주기가 진행 중이면 지난 기간도 **같은 날짜까지만** 비교합니다 (12.1 ~ 12.22 ↔ 11.1 ~ 11.22).
 5. **영역 필터** (공통 생활비의 지출만): `전체 | 생활비 | 고정비 | 비상금`. 여러 개를 골라 묶어 볼 수 있고, 막대를 눌러 달로 들어가도 유지됩니다. 영역이 둘 이상이면 쌓은 막대와 영역 목록, 고정비만 고르면 항목별, 비상금만 고르면 쓴 내역을 보여줍니다 (`SpendArea`, `AnalysisQuery.areas`).
-6. 취소된 거래, `TRANSFER`(공용 비상금에 넣은 돈 포함), 내 비상금은 넣지 않습니다. 숨긴 분류도 이름을 보여주고, 분류를 찾을 수 없으면 `미분류`로 모읍니다 (`CalculateLedgerAnalysisUseCase`).
+6. **저축** (공통 생활비만, `AnalysisQuery.type = TRANSFER`): 저축에 넣은 돈을 달마다·항목별로 보여줍니다. 꺼낸 돈은 빼지 않고, 지운 항목은 `그 외`로 모읍니다.
+7. 취소된 거래, 그 밖의 `TRANSFER`(공용 비상금에 넣은 돈 포함), 내 비상금은 넣지 않습니다. 숨긴 분류도 이름을 보여주고, 분류를 찾을 수 없으면 `미분류`로 모읍니다 (`CalculateLedgerAnalysisUseCase`).
 
 ### 2.5-3. 고정비 (홈 > 생활비 > 고정비)
 1. **정해둔 항목에 쓴 돈의 합계**: 월세·관리비·통신비 같은 항목마다 이번 주기에 쓴 금액을 더해 보여줍니다. 목표나 남은 금액은 없고, **생활비의 남은 예산·예산 알림에서는 뺍니다** (`BudgetSummary.fixedCostAmount`).
 2. **저장 방식**: 공용 분류의 `고정비` 대분류 하나(`FixedCost.ROOT_REMOTE_ID`)와 그 아래 세부 분류가 항목입니다. 새 테이블·서버 규칙 없이 공용 분류 동기화로 두 사람이 함께 봅니다. 대분류는 첫 항목을 추가할 때 생기고, 설정 > 분류 관리에는 보이지 않습니다. 고정비인지는 항상 `isFixedCostRoot()` / `fixedCostCategoryIds()`로 확인합니다.
-3. **화면**: 공통 생활비 홈은 위에서부터 합계 카드(생활비 + 고정비 + 비상금으로 쓴 돈, 월 이동), `생활비 | 고정비 | 비상금`, 고른 쪽의 내용. 개인 용돈 홈은 그대로입니다.
+3. **화면**: 공통 생활비 홈은 위에서부터 합계 카드(생활비 + 고정비 + 비상금으로 쓴 돈, 월 이동. 저축을 쓰면 아래 줄에 모은 돈), `생활비 | 고정비 | 비상금 | 저축`, 고른 쪽의 내용. 개인 용돈 홈은 그대로입니다.
 4. **대기내역**: 항목이 하나라도 있으면 공용 지출의 `종류`에 `고정비`가 나옵니다. 직접 입력·수정·분할에서는 분류에서 `고정비`를 고릅니다.
 5. **결제 이름**: 항목마다 적어 두면 가맹점 학습 규칙(`merchant_category_rules`)으로 저장해 그 결제를 고정비로 미리 고릅니다. 이 휴대폰에만 저장되고, 고정비로 한 번 저장한 가게 이름도 자동으로 들어갑니다.
 6. 항목을 지워도 이미 쓴 금액은 `그 외`로 합계에 남습니다. 분석과 CSV에서는 `고정비` 대분류로 들어갑니다.
@@ -205,6 +210,22 @@ AI 에이전트는 기능 구현 시 아래 핵심 도메인 요구사항을 정
 3. **잔액보다 많이 꺼낼 수 없음**: 직접 꺼낼 때만 막습니다. 대기내역·직접 입력에서 저장한 결제는 이미 쓴 돈이라 잔액이 마이너스가 될 수 있습니다.
 4. **대기내역**: 공용 비상금을 한 번이라도 썼으면 공용 지출의 `종류`에 `비상금`이 나옵니다. 비상금으로 저장한 가게는 가맹점 규칙으로 배우지 않습니다.
 5. 장부에서 넣기·옮기기 기록을 열면 이름·금액·날짜만 고칠 수 있고, 방식은 홈 > 비상금에서 바꿉니다. CSV에는 `공용 비상금` 대분류로 들어갑니다.
+
+### 2.5-5. 저축 (홈 > 생활비 > 저축)
+1. **쓴 돈이 아니라 모은 돈**: 적금·청약·여행 같은 항목마다 달이 바뀌어도 쌓입니다. `이번 달 쓴 돈`에는 더하지 않고 합계 카드 아래 줄에 `이번 달 모은 돈`으로 따로 보여줍니다. 두 사람이 함께 봅니다.
+2. **저장 방식**: 모두 공통 생활비의 `TRANSFER` 거래입니다. 세부 분류 자리에 항목, 대분류 자리에 방식(`SavingMove`)이 들어갑니다. 공용 분류 `공용 저축`(`Saving.ROOT_REMOTE_ID`)과 방식 분류 3개로 구분하므로 새 테이블·서버 규칙 없이 기존 동기화를 쓰고, 이전 버전 휴대폰에서도 지출로 세지 않습니다. 구분은 항상 `savingCategories()` / `savingItems()`로 합니다.
+
+| 기록 | 대분류 자리 | 모은 돈 | 생활비의 남은 예산 |
+| :--- | :--- | :--- | :--- |
+| 모으기 · `따로 넣기` (대기내역·장부에서 저축으로 고른 것 포함) | `공용 저축` | + | |
+| 모으기 · `생활비에서` | `생활비에서 저축` | + | - |
+| 꺼내기 · `따로 꺼냄` | `저축 꺼내기` | - | |
+| 꺼내기 · `생활비로 옮김` | `저축을 생활비로` | - | + |
+
+3. **항목에 모은 돈보다 많이 꺼낼 수 없음**. 항목을 지워도 모은 돈은 `그 외`로 남습니다.
+4. **대기내역**: 항목이 하나라도 있으면 공용 지출의 `종류`에 `저축`이 나옵니다. 적금 이체는 이체/제외로 들어오기도 하므로 그때도 `합계에서 제외 | 저축`으로 고를 수 있습니다. 지출로 고른 채 저장해도 `TRANSFER`로 바꿔 저장합니다 (`typeToSave`, 일괄 승인·직접 입력·수정·분할 공용).
+5. **결제 이름**은 고정비와 같습니다. 저축은 이체여도 가맹점 규칙으로 배웁니다.
+6. 장부에서는 `따로 넣기` 외의 기록은 이름·금액·날짜만 고칠 수 있습니다. CSV에는 이체/제외로 들어갑니다.
 
 ### 2.6. 부가 기능: 끼니 직접 해먹기(집밥) 카운터 (Home-Cooked Meal Saver)
 복잡한 식재료 차감 계산 없이 **직관적이고 가볍게(Rough & Simple)** 성취감을 주는 부가 기능으로 구현합니다.
@@ -235,34 +256,35 @@ com.budget.householdbook
 │   ├── common/BillingCycleCalculator.kt # 월 기준일 주기 계산 + CurrencyAndDateFormatter(원화/날짜 포맷)
 │   ├── database/AppDatabase.kt          # Room DB (version 1), 기본 공간 ID 상수
 │   ├── datastore/                       # UserPreferencesRepository (UserTier, 테마, 실명, 로그인, 끼니별 단가)
-│   ├── security/                        # SecureCredentialManager (KB 빠른조회 자격증명 Keystore AES/GCM 암호화)
 │   └── designsystem/IosComponents.kt    # iOS 스타일 공통 Compose 컴포넌트
 ├── data/
 │   ├── local/dao/HouseholdDaos.kt       # 모든 DAO
 │   ├── local/entity/Entities.kt         # 모든 Room Entity (SSOT)
+│   ├── backup/                          # 전체 백업·복원 (AndroidBackupRepository, PendingRestore: 앱 시작 직후 파일 교체)
 │   ├── ingestion/
 │   │   ├── notification/                # FinancialNotificationListenerService
-│   │   ├── sms/                         # SmsBroadcastReceiver
-│   │   ├── kbquick/                     # [Beta] KbQuickInquiryScraper (무로그인 빠른조회), KbQuickInquiryRepositoryImpl
+│   │   ├── sms/                         # SmsBroadcastReceiver(디버그 빌드에만 등록), SmsCapture
 │   │   └── parser/                      # FinancialParserEngine(파싱·이체 감지), CancelMatcher(취소 매칭)
 │   ├── sync/                            # [Pro] RemoteSyncManager(구글 로그인, 초대, Firestore <-> Room 실시간 동기화),
 │   │                                    #   FirebaseSharedSyncRepository(SharedSyncRepository 구현 어댑터)
-│   ├── work/                            # BackgroundWorkScheduler(BackgroundTaskScheduler 구현), SyncWorker(오프라인 업로드), QuickInquiryWorker(KB 자동 조회), CsvExportWorker(CSV 예약 저장)
+│   ├── work/                            # BackgroundWorkScheduler(BackgroundTaskScheduler 구현), SyncWorker(오프라인 업로드), CsvExportWorker(CSV 예약 저장)
 │   └── repository/RoomRepositories.kt   # Room DAO 위임 구현체 (RoomTransactionRunner, RoomPendingQueueRepository 등) — 비즈니스 로직 없음
 ├── domain/
 │   ├── model/                           # Models.kt(Enum, SplitApprovalItem, MealWidgetSummary 등), OverviewModels.kt(BudgetSummary, HouseholdOverview 등)
 │   ├── repository/HouseholdRepositories.kt # 저장소 인터페이스 (Space, Category, PendingQueue, Transaction, Meal, AutomationRule, Settings,
-│   │                                    #   SharedSync, KbQuickInquiry, BackgroundTaskScheduler, MealWidgetRefresher, TransactionRunner)
+│   │                                    #   SharedSync, BackgroundTaskScheduler, MealWidgetRefresher, TransactionRunner)
 │   └── usecase/                         # 비즈니스 규칙 (Android 의존성 없음, JVM 단위 테스트 대상)
-│       ├── IngestionUseCases.kt         # 대기 큐 적재(무시 키워드·분류 추천·취소 매칭·이체 쌍), 알림 파싱, KB 빠른조회·자동 조회
+│       ├── IngestionUseCases.kt         # 대기 큐 적재(무시 키워드·분류 추천·취소 매칭·이체 쌍), 알림 파싱
 │       ├── PendingQueueUseCases.kt      # 단건/분할/일괄 승인, 취소 반영, 취소 원본 직접 연결(전체/부분), 삭제·무시 키워드
 │       ├── TransactionUseCases.kt       # 직접 입력, 취소, 삭제(공유 중이면 PENDING_DELETE)
 │       ├── CategoryUseCases.kt          # 카테고리 추가/수정/소프트 삭제
 │       ├── BudgetUseCases.kt            # 목표 예산·기준일 변경, 예산 요약 계산(CalculateBudgetSummaryUseCase)
 │       ├── SharedPocketUseCases.kt      # 공용 비상금 잔액·합계, 넣기·꺼내 쓰기
 │       ├── PocketUseCases.kt            # 내 비상금 넣기·꺼내기, 개인 용돈에서 옮긴 금액 계산
-│       ├── FixedCostUseCases.kt         # 고정비 항목별·월별 합계, 항목 추가·수정·삭제
+│       ├── FixedCostUseCases.kt         # 고정비 항목별·월별 합계, 고정비·저축 항목 추가·수정·삭제
+│       ├── SavingUseCases.kt            # 저축 항목별로 쌓인 금액, 넣기·꺼내기
 │       ├── AnalysisUseCases.kt          # 분류별·달마다 금액, 지난 기간과 비교
+│       ├── BackupUseCases.kt            # 백업 저장, 파일 확인, 복원(준비 → 로그아웃 → 다시 열기)
 │       ├── MealUseCases.kt              # 집밥 +1, 삭제, 단가 변경, 위젯 요약
 │       ├── SharedSyncUseCases.kt        # [Pro] 동기화, 로그인·초대·로그아웃, 공유 멤버, 플랜 변경
 │       ├── SettingsUseCases.kt          # 공간 전환, 화면 스타일, 무시 키워드 삭제, 처음 실행 튜토리얼 확인 여부
@@ -273,12 +295,12 @@ com.budget.householdbook
     ├── MainViewModel.kt                 # 앱 전역 단일 ViewModel (HouseholdUiState) — UseCase 호출과 스낵바 문구만 담당
     ├── theme/                           # Color, Theme, Type (iOS 컬러 토큰, 한국어 줄바꿈)
     ├── onboarding/                      # 처음 실행 튜토리얼 (설정 > 앱 사용법 다시 보기로 다시 열기)
-    ├── dashboard/                       # 공간 스위처, 목표 예산 프로그레스, 대기내역 배지, 집밥 요약, 고정비(FixedCostSection), 공용 비상금(SharedPocketSection)
+    ├── dashboard/                       # 공간 스위처, 목표 예산 프로그레스, 대기내역 배지, 집밥 요약, 고정비(FixedCostSection), 공용 비상금(SharedPocketSection), 저축(SavingSection)
     ├── queue/                           # 대기내역 검수 (수정, 분류, 분할 등록, 취소 반영, 일괄 승인)
     ├── pocket/                          # 비상금 잔액, 넣기·꺼내기, 전체 기록 (홈 상단 세 번째 칸)
     ├── ledger/                          # 기간별(기준일 적용) 지출/수입 내역 및 직접 입력, 분석(LedgerAnalysisScreen · AnalysisCharts)
     ├── mealsaver/                       # 끼니별 +1 카운터 & 누적 절약 금액
-    ├── settings/                        # 구글 계정·초대, 플랜, 테마, 예산·기준일, 카테고리, 알림/문자 권한, KB 빠른조회·자동 조회
+    ├── settings/                        # 구글 계정·초대, 플랜, 테마, 예산·기준일, 카테고리, 알림 권한과 동의, 개인정보처리방침
     ├── widget/                          # MealSaverWidgetProvider (집밥 절약 홈 화면 위젯, 원터치 +1), AndroidMealWidgetRefresher
     └── navigation/                      # Type-Safe Navigation: @Serializable 라우트 + TopLevelDestination, HouseholdNavHost, IosFloatingCapsuleTabBar
 ```
@@ -318,9 +340,9 @@ com.budget.householdbook
 | 필드명 | 타입 | 설명 |
 | :--- | :--- | :--- |
 | `id` | `Long` (PK) | 대기 큐 고유 ID |
-| `sourceType` | `IngestionSource` | `APP_NOTIFICATION` (KB, 토스 등), `SMS`, `KB_QUICK_WEB_BETA`, `MANUAL` |
+| `sourceType` | `IngestionSource` | `APP_NOTIFICATION` (KB, 토스 등), `SMS`, `MANUAL`, `KB_QUICK_WEB_BETA`(삭제한 빠른조회의 예전 기록용, 새로 만들지 않음) |
 | `sourceAppName` | `String` | 발신 앱 표시 이름 (예: `KB Pay(국민카드)`, `문자(15881688)`) |
-| `rawText` | `String` | 원본 알림/문자/빠른조회 텍스트 |
+| `rawText` | `String` | 원본 알림/문자 텍스트 |
 | `parsedAmount` | `Long` | 파싱된 금액 (양수 `Long`) |
 | `parsedType` | `TransactionType` | `EXPENSE`(지출), `INCOME`(수입), `TRANSFER`(이체/카드대금 제외) |
 | `parsedMerchant` | `String` | 사용처 또는 입출금 적요 |
@@ -410,7 +432,7 @@ com.budget.householdbook
    - 엔티티(테이블·컬럼·인덱스)를 바꾸면 `AppDatabase.version`을 올리고 `core/database/Migrations.kt`에 `MIGRATION_n_(n+1)`을 추가합니다. 사용자 데이터를 지우는 `fallbackToDestructiveMigration`은 쓰지 않습니다.
    - 빌드 시 생성되는 `app/schemas/` JSON을 함께 커밋하고, `androidTest/.../MigrationTest.kt`에 이전 버전 데이터 보존 검증을 추가합니다.
 6. **대기 큐 불변 원칙**:
-   - 푸시 알림, SMS, `[Beta]` KB 무로그인 빠른조회 등 모든 자동 수집 데이터는 **반드시 `PendingTransactionDao`로만 들어가야 하며**, 사용자의 승인 액션 없이 `TransactionDao`에 직접 저장해서는 안 됩니다.
+   - 푸시 알림, SMS 등 모든 자동 수집 데이터는 **반드시 `PendingTransactionDao`로만 들어가야 하며**, 사용자의 승인 액션 없이 `TransactionDao`에 직접 저장해서는 안 됩니다.
    - 코드상 진입점은 `EnqueueParsedDraftUseCase`(→ `PendingQueueRepository`) 하나이며, 확정 거래는 승인 UseCase(`ApprovePendingItemUseCase` 등)와 직접 입력(`AddManualTransactionUseCase`)에서만 만들어집니다.
 6. **계층 규칙**:
    - 새 비즈니스 규칙은 `domain/usecase`에 작성하고 `domain/repository` 인터페이스에만 의존합니다 (DAO·DataStore·Firebase·`Context` 직접 사용 금지). 구현체는 `data/`에 두고 `di/AppModule.kt`에서 연결합니다.
@@ -433,10 +455,9 @@ com.budget.householdbook
   - 대기 큐 리스트 및 검수 UI 구현: 단건 수정/저장, 삭제, 일괄 승인.
   - **분할 등록(Split Transaction)** 모달 구현 (1건의 대기 항목을 공통 생활비 + 개인 용돈 등으로 쪼개어 승인).
   - **결제 취소 매칭 UI** 및 **계좌 간 이체/카드대금(`TRANSFER`) 자동 분류·제외** 처리 구현.
-- **Phase 4: 자동 수집 엔진 (1순위 알림/SMS + 2순위 Beta KB 무로그인 빠른조회)**
+- **Phase 4: 자동 수집 엔진 (알림/SMS)**
   - `FinancialNotificationListenerService` (KB, 토스 등) 및 `SmsBroadcastReceiver` + 정규식 파서 구현.
   - 개발 및 검증 편의를 위한 **알림/문자 시뮬레이터(테스트 데이터 주입기)** 제공.
-  - **`[Beta]` KB국민은행 무로그인 빠른조회 스크래퍼 (`KbQuickInquiryScraper`)** 및 암호화 자격증명 설정 화면 구현.
 - **Phase 5: 집밥 절약 카운터 & Free/Pro 멀티유저 동기화 (Meal Saver & Tier Sync)**
   - 끼니별(아침/점심/저녁/간식) 단일 금액 설정 및 원터치 `+1` 카운트(`횟수 × 금액`) 화면·위젯 구현.
   - `FREE` / `PRO` 티어 분기 처리 및 `PRO` 티어용 Firebase Offline-First 동기화(`SyncManager`) 연동.
@@ -450,10 +471,12 @@ com.budget.householdbook
 | Phase 1: 기반 설정 및 로컬 DB | ✅ 완료 | Room v4 + 단계별 마이그레이션(`Migrations.kt`, 스키마 JSON 관리). 첫 실행은 공간·카테고리만 만들고 튜토리얼을 보여줌. 예시 데이터는 튜토리얼 마지막 장 또는 설정 > `예시 데이터 넣기` |
 | Phase 2: 공간·예산·카테고리 UI | ✅ 완료 | 기준일 `1~28일` + `매월 말일` |
 | Phase 3: 대기 큐 (분할/취소/이체) | ✅ 완료 | 미매칭 취소 건은 원본 결제 직접 선택(전체/부분 취소) |
-| Phase 4: 자동 수집 엔진 | ✅ 완료 | 알림·SMS·KB 빠른조회(Beta)·예시 알림·KB 주기 자동 조회(`QuickInquiryWorker`, 3/6/12/24시간) |
+| Phase 4: 자동 수집 엔진 | ✅ 완료 | 알림·예시 알림·SMS(디버그 빌드에만). KB 빠른조회는 2026-12-30에 삭제 |
 | Phase 5: 집밥 카운터 & Pro 동기화 | ✅ 완료 | 홈 화면 위젯(`MealSaverWidgetProvider`), 오프라인 업로드(`SyncWorker`) + Firestore 실시간 리스너 |
 | 비상금 · 지출/수입 분석 | ✅ 완료 | 비상금은 이 휴대폰에만 저장, 분석은 장부 탭 안 |
 | 고정비 | ✅ 완료 | 공통 생활비에서 항목별로 쓴 금액만 합산, 예산에서는 제외 |
 | 공용 비상금 · 분석 영역 필터 | ✅ 완료 | 두 사람이 함께 보는 잔액, 분석에서 생활비·고정비·비상금을 골라 보기 |
+| 저축 | ✅ 완료 | 항목별로 쌓이는 돈, 쓴 돈에는 넣지 않고 따로 표시, 분석에서 항목별로 보기 |
+| 백업과 복원 | ✅ 완료 | 이 휴대폰의 기록과 설정을 파일 하나로 옮기기 (Play 버전으로 바꿀 때 사용) |
 | 아키텍처 정리 | ✅ 완료 | `domain/repository` 인터페이스 + `domain/usecase` 분리(`HouseholdRepository` 제거), Koin 모듈 4개 분리, Type-Safe Navigation Compose 적용 |
 

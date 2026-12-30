@@ -89,7 +89,7 @@ class HouseholdTypeConverters {
         MerchantCategoryRuleEntity::class,
         PocketEntryEntity::class
     ],
-    version = 4,
+    version = AppDatabase.VERSION,
     exportSchema = true
 )
 @TypeConverters(HouseholdTypeConverters::class)
@@ -103,6 +103,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pocketDao(): PocketDao
 
     companion object {
+        const val VERSION = 4
+        const val FILE_NAME = "household_book_v001.db"
         const val SPACE_ID_SHARED = "space_shared_default"
         const val SPACE_ID_PERSONAL = "space_personal_default"
     }

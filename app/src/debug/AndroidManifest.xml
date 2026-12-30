@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    디버그 빌드에만 넣는 문자(SMS) 자동 수집
+    - Google Play는 문자 권한을 심사로만 허용하고, 앱 알림으로 같은 일을 할 수 있으면 거절될 수 있어 출시 빌드에서 뺌
+    - 출시 빌드에서는 SmsCapture.isAvailable()이 false가 되어 화면의 문자 관련 버튼도 숨겨짐
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
+    <application>
+        <receiver
+            android:name="com.budget.householdbook.data.ingestion.sms.SmsBroadcastReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

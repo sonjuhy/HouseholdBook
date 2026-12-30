@@ -2,13 +2,13 @@ package com.budget.householdbook.domain.repository
 
 import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.PendingPaymentAlert
+import com.budget.householdbook.domain.model.BackupInfo
 import com.budget.householdbook.domain.model.BudgetAlert
 import com.budget.householdbook.domain.model.BudgetAlertRecord
 import com.budget.householdbook.domain.model.CollectionAlertState
 import com.budget.householdbook.domain.model.CollectionStopReason
 import com.budget.householdbook.domain.model.CsvSchedule
 import com.budget.householdbook.core.datastore.AppUserSettings
-import com.budget.householdbook.data.ingestion.parser.ParsedNotificationDraft
 import com.budget.householdbook.data.local.entity.CategoryEntity
 import com.budget.householdbook.data.local.entity.IgnoredKeywordEntity
 import com.budget.householdbook.data.local.entity.LedgerSpaceEntity
@@ -18,7 +18,6 @@ import com.budget.householdbook.data.local.entity.PendingTransactionEntity
 import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.data.sync.GoogleLoginResult
-import com.budget.householdbook.domain.model.QuickInquiryCredentials
 import com.budget.householdbook.domain.model.SharedRoomInfo
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.MealPeriodTotal
@@ -89,7 +88,7 @@ interface PendingQueueRepository {
 interface TransactionRepository {
     fun observeTransactionsInPeriod(spaceId: String, startMillis: Long, endExclusiveMillis: Long): Flow<List<TransactionEntity>>
     /** 한 대분류의 거래 전체 (기간과 상관없이) */
-    fun observeTransactionsInCategory(spaceId: String, categoryId: Long): Flow<List<TransactionEntity>>
+    fun observeTransactionsInCategories(spaceId: String, categoryIds: List<Long>): Flow<List<TransactionEntity>>
     suspend fun getById(transactionId: Long): TransactionEntity?
     suspend fun getByRemoteId(remoteId: String): TransactionEntity?
     /** 자동 취소 매칭 후보: 같은 금액의 최근 미취소 거래 */
@@ -148,7 +147,6 @@ interface SettingsRepository {
     suspend fun saveGoogleLoginProfile(uid: String, email: String, displayName: String, resolvedTier: UserTier)
     suspend fun clearGoogleLogin()
     suspend fun updateMealPriceConfig(config: MealPriceConfig)
-    suspend fun setKbAutoInquiry(enabled: Boolean, intervalHours: Int)
     suspend fun setEnabledInstitutions(ids: Set<String>)
     suspend fun setExcludedSources(ids: Set<String>)
     /** 금융 알림을 보낸 앱(또는 문자)을 '앱별 알림 제외' 목록에 남김 */
@@ -248,11 +246,19 @@ interface ExportFileWriter {
     suspend fun writeText(uri: String, text: String)
 }
 
-/** [Beta] KB국민은행 무로그인 빠른조회 (암호화 자격증명 + 스크래퍼) */
-interface KbQuickInquiryRepository {
-    val credentialsFlow: StateFlow<QuickInquiryCredentials>
-    fun saveCredentials(credentials: QuickInquiryCredentials)
-    suspend fun fetchRecentTransactions(userRealName: String): Result<List<ParsedNotificationDraft>>
+/** 이 휴대폰의 기록과 설정 전체를 파일 하나로 백업·복원 (문서 Uri 문자열) */
+interface BackupRepository {
+    suspend fun create(uri: String): BackupInfo
+    suspend fun inspect(uri: String): BackupInfo
+    /** 파일을 검사해 다음에 앱을 열 때 바뀌도록 준비. 실패하면 지금 기록은 그대로 */
+    suspend fun prepareRestore(uri: String)
+    /** 방금 복원을 마치고 열린 것이면 그 백업 내용 (한 번만) */
+    fun consumeRestored(): BackupInfo?
+}
+
+/** 앱을 완전히 닫고 다시 열기 */
+interface AppRestarter {
+    fun restart()
 }
 
 /** 백그라운드 작업 예약 (WorkManager) */
@@ -262,7 +268,6 @@ interface BackgroundTaskScheduler {
     /** 앱 시작 시: 예약된 작업이 사라졌으면 다시 예약, 이미 있으면 유지 */
     fun ensureCsvSchedule(runAtMillis: Long)
     fun ensurePeriodicSync()
-    fun applyKbAutoInquiry(enabled: Boolean, intervalHours: Int)
     /** 자동 수집이 멈췄는지 주기적으로 확인하는 작업 (앱 시작 시 1회 등록, 이미 있으면 유지) */
     fun ensurePeriodicStatusCheck()
 }

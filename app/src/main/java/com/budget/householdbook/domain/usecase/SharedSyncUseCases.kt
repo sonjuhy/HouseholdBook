@@ -14,6 +14,13 @@ import com.budget.householdbook.domain.repository.TransactionRepository
 import kotlinx.coroutines.flow.first
 
 /**
+ * 내 휴대폰의 공통 생활비 내역을 서버에 올려도 되는지
+ * @param remoteUpdatedAt 서버에 있는 같은 내역의 수정 시각 (서버에 없으면 null)
+ */
+fun shouldUploadShared(localUpdatedAt: Long, remoteUpdatedAt: Long?): Boolean =
+    remoteUpdatedAt == null || localUpdatedAt >= remoteUpdatedAt
+
+/**
  * 공통 생활비 변경(취소·삭제 등) 직후 PRO + 공유 활성화 상태이면 Firestore에 반영
  */
 class SyncSharedChangesUseCase(

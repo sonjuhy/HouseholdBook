@@ -101,8 +101,7 @@ class PendingQueueScreenTest {
                     onDismissItem = { _, _, _ -> },
                     onUpdateClassification = { id, spaceId, _, _, _ -> calls.classification = id to spaceId },
                     onApproveAll = { calls.approveAll++ },
-                    onSimulateNotification = {},
-                    onRunKbQuickInquiryBeta = {}
+                    onSimulateNotification = {}
                 )
             }
         }

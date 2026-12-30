@@ -66,7 +66,7 @@ val OnboardingPages: List<OnboardingPage> = listOf(
     OnboardingPage(
         emoji = "🔔",
         title = "결제 알림을 알아서 모아요",
-        body = "카드·은행 앱 알림과 문자를 읽어\n'대기내역'에 모아둬요.\n확인하고 '공용에 저장' 또는\n'개인에 저장'만 누르면 끝이에요.",
+        body = "카드·은행 앱 알림을 읽어\n'대기내역'에 모아둬요.\n확인하고 '공용에 저장' 또는\n'개인에 저장'만 누르면 끝이에요.",
         highlights = listOf("같은 결제 알림은 하나만", "결제 취소 자동 연결", "내 계좌 이체는 합계에서 제외"),
         tint = IosSystemGreenLight
     ),

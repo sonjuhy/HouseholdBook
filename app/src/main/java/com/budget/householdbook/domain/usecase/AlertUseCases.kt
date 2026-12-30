@@ -11,6 +11,7 @@ import com.budget.householdbook.domain.model.QueueKind
 import com.budget.householdbook.domain.model.QueueStatus
 import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.TransactionType
+import com.budget.householdbook.domain.model.savingCategories
 import com.budget.householdbook.domain.repository.AlertStateRepository
 import com.budget.householdbook.domain.repository.AppNotifier
 import com.budget.householdbook.domain.model.fixedCostCategoryIds
@@ -109,17 +110,18 @@ class CheckBudgetAlertUseCase(
         val categories = categoryRepository.getCategoriesBySpaceOnce(spaceId)
         val fixedCostIds = categories.fixedCostCategoryIds()
         val sharedPocket = categories.sharedPocketCategories()
+        val saving = categories.savingCategories()
         val spent = active
             .filter { it.type == TransactionType.EXPENSE && !it.isFixedCostSpend(fixedCostIds) && !sharedPocket.isSpend(it) }
             .sumOf { it.amount }
         val income = active.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
 
         // 수입이 있으면 쓸 수 있는 금액이 늘어나므로 그만큼 늦게 알림
-        val movedToPocket = pocketRepository.observeEntries().first().movedToPocketFrom(space, period) +
-            active.sumOf { sharedPocket.movedFromLiving(it) }
-        val available = space.targetBudgetAmount + income - movedToPocket
+        val movedToReserves = pocketRepository.observeEntries().first().movedToPocketFrom(space, period) +
+            active.sumOf { sharedPocket.movedFromLiving(it) + saving.movedFromLiving(it) }
+        val available = space.targetBudgetAmount + income - movedToReserves
         val level = when {
-            // 예산을 모두 비상금으로 옮긴 뒤 쓴 경우
+            // 예산을 모두 비상금·저축으로 옮긴 뒤 쓴 경우
             available <= 0L && spent > 0L -> BudgetAlertLevel.EXCEEDED
             else -> BudgetAlertLevel.of(spent, available)
         }
@@ -138,7 +140,7 @@ class CheckBudgetAlertUseCase(
                 spent = spent,
                 target = space.targetBudgetAmount,
                 income = income,
-                movedToPocket = movedToPocket,
+                movedToReserves = movedToReserves,
                 remainingDays = period.remainingDays
             )
         )
@@ -171,34 +173,5 @@ class CheckCollectionStatusUseCase(
             val sent = notifier.notifyCollectionStopped(CollectionStopReason.NOTIFICATION_ACCESS_OFF)
             if (sent) alertStateRepository.setCollectionState(state.copy(notificationAccessAlertSent = true))
         }
-    }
-}
-
-/**
- * 은행 계좌 자동 불러오기 결과 기록: 연속 [FAILURE_THRESHOLD]번 실패하면 한 번 알리고, 성공하면 초기화
- */
-class RecordBankInquiryResultUseCase(
-    private val alertStateRepository: AlertStateRepository,
-    private val notifier: AppNotifier
-) {
-    suspend operator fun invoke(success: Boolean) {
-        val state = alertStateRepository.getCollectionState()
-        if (success) {
-            if (state.bankInquiryFailures != 0 || state.bankInquiryAlertSent) {
-                alertStateRepository.setCollectionState(state.copy(bankInquiryFailures = 0, bankInquiryAlertSent = false))
-                notifier.cancelCollectionStopped(CollectionStopReason.BANK_INQUIRY_FAILING)
-            }
-            return
-        }
-        val failures = state.bankInquiryFailures + 1
-        val sent = failures >= FAILURE_THRESHOLD && !state.bankInquiryAlertSent &&
-            notifier.notifyCollectionStopped(CollectionStopReason.BANK_INQUIRY_FAILING)
-        alertStateRepository.setCollectionState(
-            state.copy(bankInquiryFailures = failures, bankInquiryAlertSent = state.bankInquiryAlertSent || sent)
-        )
-    }
-
-    companion object {
-        const val FAILURE_THRESHOLD = 3
     }
 }

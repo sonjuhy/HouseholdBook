@@ -4,7 +4,6 @@ import com.budget.householdbook.data.ingestion.parser.FinancialParserEngine
 import com.budget.householdbook.domain.model.FinancialInstitutions
 import com.budget.householdbook.domain.model.IngestionSource
 import com.budget.householdbook.domain.model.InstitutionGroup
-import com.budget.householdbook.domain.model.QuickInquiryStatus
 import com.budget.householdbook.domain.model.TransactionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,19 +60,6 @@ class FinancialInstitutionsTest {
         assertTrue(FinancialParserEngine.isSupportedFinancialPackage("com.kbstar.kbbank"))
         assertFalse(FinancialParserEngine.isSupportedFinancialPackage("com.kakao.talk"))
         assertEquals("우리은행", FinancialParserEngine.resolveAppName("com.wooribank.smart.npib"))
-    }
-
-    @Test
-    fun `빠른조회 앱 연동은 KB만 지원이고 인터넷은행은 서비스 없음`() {
-        val supported = FinancialInstitutions.ALL.filter { it.quickInquiry.status == QuickInquiryStatus.SUPPORTED_BETA }
-        assertEquals(listOf("KB"), supported.map { it.id })
-        FinancialInstitutions.ALL.filter { it.group == InstitutionGroup.INTERNET }
-            .forEach { assertEquals(it.id, QuickInquiryStatus.NOT_OFFERED, it.quickInquiry.status) }
-        FinancialInstitutions.ALL.filter { it.quickInquiry.status == QuickInquiryStatus.NOT_YET_SUPPORTED }
-            .forEach {
-                assertNotNull(it.id, it.quickInquiry.serviceName)
-                assertNotNull(it.id, it.quickInquiry.registerPath)
-            }
     }
 
     // ---- 은행별 알림·문자 문구 파싱 (실제 문구를 본뜬 예시) ----

@@ -19,6 +19,8 @@ import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.fixedCostCategoryIds
 import com.budget.householdbook.domain.model.isFixedCostRoot
 import com.budget.householdbook.domain.model.isFixedCostSpend
+import com.budget.householdbook.domain.model.isSavingRoot
+import com.budget.householdbook.domain.model.savingCategories
 import com.budget.householdbook.domain.model.sharedPocketCategories
 import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
@@ -81,6 +83,7 @@ internal data class AnalysisRange(
  * 고른 유형·기간·검색어로 분류별 금액, 달마다 금액, 지난 기간과의 차이를 계산 (순수 함수)
  * - 취소된 거래와 고른 유형이 아닌 거래(이체/제외 포함)는 뺌
  * - 공통 생활비의 지출은 생활비·고정비·비상금 영역으로 나누고 고른 영역만 셈. 고정비만 고르면 항목별로 보여줌
+ * - 유형이 이체/제외면 저축에 넣은 돈만 항목별로 셈 (꺼낸 돈은 빼지 않음)
  * - 지운 분류도 이름이 보이도록 [categories]에는 숨긴 분류까지 넣어야 함
  * @param transactions 지난 기간 시작부터 고른 기간 끝까지의 거래
  */
@@ -98,6 +101,8 @@ class CalculateLedgerAnalysisUseCase {
         val usesAreas = space.type == SpaceType.SHARED && query.type == TransactionType.EXPENSE
         val fixedIds = categories.fixedCostCategoryIds()
         val sharedPocket = categories.sharedPocketCategories()
+        val saving = categories.savingCategories()
+        val isSaving = query.type == TransactionType.TRANSFER
         fun areaOf(tx: TransactionEntity): SpendArea = when {
             sharedPocket.isSpend(tx) -> SpendArea.POCKET
             tx.isFixedCostSpend(fixedIds) -> SpendArea.FIXED
@@ -108,6 +113,7 @@ class CalculateLedgerAnalysisUseCase {
 
         // 대분류 자리에 세부 분류가 들어 있어도 그 대분류로 모음
         fun parentIdOf(tx: TransactionEntity): Long {
+            if (isSaving) return tx.subCategoryId?.takeIf { it in categoriesById } ?: saving.rootId ?: CategoryAmount.UNCATEGORIZED_ID
             if (byFixedItem) return tx.subCategoryId?.takeIf { it in categoriesById } ?: tx.categoryId
             val category = categoriesById[tx.categoryId] ?: return CategoryAmount.UNCATEGORIZED_ID
             return category.parentId ?: category.id
@@ -116,6 +122,7 @@ class CalculateLedgerAnalysisUseCase {
         val keyword = query.keyword.trim()
         val matching = transactions.filter { tx ->
             !tx.isCanceled && tx.type == query.type && (!usesAreas || areaOf(tx) in query.areas) &&
+                (!isSaving || saving.moveOf(tx)?.isDeposit == true) &&
                 (keyword.isEmpty() || tx.merchantOrTitle.contains(keyword, ignoreCase = true) || tx.memo.contains(keyword, ignoreCase = true))
         }
         val current = matching
@@ -137,7 +144,7 @@ class CalculateLedgerAnalysisUseCase {
             val category = categoriesById[id]
             val name = when {
                 category == null -> "미분류"
-                byFixedItem && category.isFixedCostRoot() -> "그 외"
+                (byFixedItem && category.isFixedCostRoot()) || (isSaving && category.isSavingRoot()) -> "그 외"
                 else -> category.name
             }
             CategoryAmount(
@@ -150,7 +157,7 @@ class CalculateLedgerAnalysisUseCase {
                 change = amount - (previousByCategory[id] ?: 0L),
                 monthlyAmounts = monthly(list),
                 area = if (usesAreas) areaOf(list.first()) else null,
-                subCategories = if (byFixedItem) emptyList() else list
+                subCategories = if (byFixedItem || isSaving) emptyList() else list
                     .groupBy { it.subCategoryId ?: it.categoryId.takeIf { catId -> catId != id && id != CategoryAmount.UNCATEGORIZED_ID } }
                     .map { (subId, subList) ->
                         val subAmount = subList.sumOf { it.amount }

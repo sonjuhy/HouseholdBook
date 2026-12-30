@@ -54,6 +54,7 @@ enum class TransactionType(val displayName: String) {
 enum class IngestionSource(val displayName: String) {
     APP_NOTIFICATION("앱 알림"),
     SMS("문자 메시지"),
+    /** 지금은 없는 은행 빠른조회 기능으로 저장된 예전 내역을 읽기 위해 남겨둔 값 (새로 만들지 않음) */
     KB_QUICK_WEB_BETA("KB 계좌 빠른조회"),
     MANUAL("직접 입력")
 }
@@ -136,22 +137,6 @@ data class MealPriceConfig(
         MealType.CUSTOM -> 0L // 직접 입력은 기록할 때 금액을 받음
     }
 }
-
-/**
- * [Beta] KB국민은행 무로그인 빠른조회 자격증명 모델
- */
-data class QuickInquiryCredentials(
-    /** 조회할 은행 ([FinancialInstitutions] ID, 현재 앱 연동은 KB국민은행만 지원) */
-    val institutionId: String = DEFAULT_QUICK_INQUIRY_INSTITUTION_ID,
-    val accountNumber: String = "",
-    val birthOrBizNumber: String = "",
-    val quickPassword4Digit: String = ""
-) {
-    val isConfigured: Boolean
-        get() = accountNumber.isNotBlank() && birthOrBizNumber.isNotBlank()
-}
-
-const val DEFAULT_QUICK_INQUIRY_INSTITUTION_ID = "KB"
 
 /**
  * 정산 주기 내 집밥 횟수·절약 금액 합계 (위젯용, Room 집계 쿼리 결과)

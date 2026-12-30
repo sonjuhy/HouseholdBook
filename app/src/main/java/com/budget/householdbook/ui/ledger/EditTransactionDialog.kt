@@ -40,6 +40,8 @@ import com.budget.householdbook.data.local.entity.CategoryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.CategoryDefaults
 import com.budget.householdbook.domain.model.TransactionType
+import com.budget.householdbook.domain.model.isSavingRoot
+import com.budget.householdbook.domain.model.savingCategories
 import com.budget.householdbook.domain.model.sharedPocketCategories
 import com.budget.householdbook.ui.theme.IosSystemGray
 import java.time.Instant
@@ -86,8 +88,13 @@ fun EditTransactionDialog(
     var showDatePicker by remember { mutableStateOf(false) }
 
     val amount = amountText.toLongOrNull() ?: 0L
-    // 공용 비상금에 넣거나 생활비로 옮긴 기록: 방식(유형·분류)은 홈 > 비상금에서만 바꿈
-    val pocketMove = remember(tx, spaceCategories) { spaceCategories.sharedPocketCategories().moveOf(tx) }
+    // 공용 비상금·저축에 넣거나 옮긴 기록: 방식(유형·분류)은 홈에서만 바꿈
+    // (저축에 따로 넣은 것은 분류만 저축인 거래라 여기에서도 다른 분류로 바꿀 수 있음)
+    val lockedMove = remember(tx, spaceCategories) {
+        spaceCategories.sharedPocketCategories().moveOf(tx)?.let { "공용 비상금 › ${it.categoryName}" to "비상금" }
+            ?: spaceCategories.savingCategories().moveOf(tx)?.categoryName?.let { "공용 저축 › $it" to "저축" }
+    }
+    val savesAsSaving = type == TransactionType.EXPENSE && spaceCategories.any { it.id == categoryId && it.isSavingRoot() }
     val canSave = title.isNotBlank() && amount > 0
     val localDate = Instant.ofEpochMilli(dateMillis).atZone(zoneId).toLocalDate()
 
@@ -118,9 +125,9 @@ fun EditTransactionDialog(
                         color = IosSystemGray
                     )
                 }
-                if (pocketMove != null) {
+                if (lockedMove != null) {
                     Text(
-                        text = "공용 비상금 › ${pocketMove.categoryName}\n어디에서 넣고 옮겼는지는 홈 > 생활비 > 비상금에서 바꿀 수 있어요.",
+                        text = "${lockedMove.first}\n어디에서 넣고 옮겼는지는 홈 > 생활비 > ${lockedMove.second}에서 바꿀 수 있어요.",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = IosSystemGray
@@ -179,7 +186,7 @@ fun EditTransactionDialog(
                         .fillMaxWidth()
                         .clickable { showDatePicker = true }
                 )
-                if (pocketMove == null) IosCategorySelectorField(
+                if (lockedMove == null) IosCategorySelectorField(
                     spaceCategories = spaceCategories,
                     selectedCategoryId = categoryId,
                     selectedSubCategoryId = subCategoryId,
@@ -189,6 +196,7 @@ fun EditTransactionDialog(
                     },
                     label = "분류"
                 )
+                if (savesAsSaving) SavingCategoryNote()
                 OutlinedTextField(
                     value = memo,
                     onValueChange = { memo = it.take(100) },
@@ -221,6 +229,17 @@ fun EditTransactionDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("취소", maxLines = 1, softWrap = false) }
         }
+    )
+}
+
+/** 지출의 분류를 저축으로 골랐을 때 */
+@Composable
+internal fun SavingCategoryNote() {
+    Text(
+        text = "쓴 돈에 넣지 않고 모은 돈에 더해요. 유형은 이체/제외로 저장돼요.",
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        color = IosSystemGray
     )
 }
 

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.budget.householdbook.core.database.AppDatabase
 import com.budget.householdbook.data.local.entity.CategoryEntity
@@ -22,12 +23,19 @@ import com.budget.householdbook.domain.model.FixedCostItem
 import com.budget.householdbook.domain.model.FixedCostSummary
 import com.budget.householdbook.domain.model.IngestionSource
 import com.budget.householdbook.domain.model.PocketDirection
+import com.budget.householdbook.domain.model.Saving
+import com.budget.householdbook.domain.model.SavingEntry
+import com.budget.householdbook.domain.model.SavingItem
+import com.budget.householdbook.domain.model.SavingMove
+import com.budget.householdbook.domain.model.SavingSummary
 import com.budget.householdbook.domain.model.SharedPocket
 import com.budget.householdbook.domain.model.SharedPocketEntry
 import com.budget.householdbook.domain.model.SharedPocketSummary
 import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.domain.model.TransactionType
+import com.budget.householdbook.domain.usecase.SharedItemKind
 import com.budget.householdbook.ui.dashboard.DashboardScreen
+import com.budget.householdbook.ui.dashboard.SavingEdit
 import com.budget.householdbook.ui.pocket.PocketEdit
 import com.budget.householdbook.ui.queue.PendingQueueScreen
 import com.budget.householdbook.ui.theme.HouseholdBookTheme
@@ -37,7 +45,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
 
-/** 공통 생활비 홈의 합계 카드와 생활비 | 고정비, 대기내역에서 고정비로 저장 */
+/** 공통 생활비 홈의 합계 카드와 생활비 | 고정비 | 비상금 | 저축, 대기내역에서 고정비·비상금·저축으로 저장 */
 @RunWith(AndroidJUnit4::class)
 class FixedCostHomeTest {
 
@@ -68,6 +76,7 @@ class FixedCostHomeTest {
     )
     private var saved: List<Any?>? = null
     private var pocketSaved: PocketEdit? = null
+    private var savingSaved: SavingEdit? = null
 
     private fun setHome(state: HouseholdUiState) = composeRule.setContent {
         HouseholdBookTheme {
@@ -75,10 +84,12 @@ class FixedCostHomeTest {
                 uiState = state,
                 onNavigateToQueue = {}, onNavigateToMealSaver = {}, onChangeMonthOffset = {}, onRecordQuickMeal = {},
                 onRecordCustomMeal = { _, _ -> }, onUpdateBudgetAndDay = { _, _ -> },
-                onSaveFixedCostItem = { id, name, emoji, names -> saved = listOf(id, name, emoji, names) },
-                onDeleteFixedCostItem = {},
+                onSaveSharedItem = { kind, id, name, emoji, names -> saved = listOf(kind, id, name, emoji, names) },
+                onDeleteSharedItem = { _, _ -> },
                 onSaveSharedPocketEntry = { pocketSaved = it },
-                onDeleteSharedPocketEntry = {}
+                onDeleteSharedPocketEntry = {},
+                onSaveSavingEntry = { savingSaved = it },
+                onDeleteSavingEntry = {}
             )
         }
     }
@@ -118,7 +129,7 @@ class FixedCostHomeTest {
         composeRule.onNodeWithText("결제 이름 (선택)").performTextInput("SKT, KT")
         composeRule.onNodeWithText("저장").performClick()
 
-        assertEquals(listOf(null, "통신비", "🏠", listOf("SKT", "KT")), saved)
+        assertEquals(listOf(SharedItemKind.FIXED, null, "통신비", "🏠", listOf("SKT", "KT")), saved)
     }
 
     @Test
@@ -144,7 +155,7 @@ class FixedCostHomeTest {
                     onApproveSingle = { _, _, _, _, _, _, _, _ -> }, onApproveSplit = { _, _, _ -> }, onApplyMatchedCancel = {},
                     onLoadCancelCandidates = { _, _ -> }, onLinkCancelTarget = { _, _ -> }, onDismissItem = { _, _, _ -> },
                     onUpdateClassification = { _, _, _, catId, subId -> classification = catId to subId },
-                    onApproveAll = {}, onSimulateNotification = {}, onRunKbQuickInquiryBeta = {}
+                    onApproveAll = {}, onSimulateNotification = {}
                 )
             }
         }
@@ -204,7 +215,7 @@ class FixedCostHomeTest {
                     onApproveSingle = { _, _, _, _, _, _, _, _ -> }, onApproveSplit = { _, _, _ -> }, onApplyMatchedCancel = {},
                     onLoadCancelCandidates = { _, _ -> }, onLinkCancelTarget = { _, _ -> }, onDismissItem = { _, _, _ -> },
                     onUpdateClassification = { _, _, _, catId, subId -> classification = catId to subId },
-                    onApproveAll = {}, onSimulateNotification = {}, onRunKbQuickInquiryBeta = {}
+                    onApproveAll = {}, onSimulateNotification = {}
                 )
             }
         }
@@ -214,5 +225,85 @@ class FixedCostHomeTest {
         composeRule.onAllNodesWithText("비상금").onFirst().performClick()
         composeRule.waitForIdle()
         assertEquals(30L to null, classification)
+    }
+
+    private val savingRoot = CategoryEntity(
+        id = 40, spaceId = shared.id, name = Saving.ROOT_NAME, transactionType = TransactionType.TRANSFER, sortOrder = 11, remoteId = Saving.ROOT_REMOTE_ID
+    )
+    private val deposit = CategoryEntity(id = 41, spaceId = shared.id, parentId = 40, name = "적금", emoji = "🏦", transactionType = TransactionType.TRANSFER)
+    private val trip = deposit.copy(id = 42, name = "여행", emoji = "✈️")
+
+    @Test
+    fun 저축은_쓴_돈에_더하지_않고_따로_보이며_꺼낼_때는_항목에_모은_돈까지만_된다() {
+        setHome(
+            home.copy(
+                saving = SavingSummary(
+                    totalBalance = 5_600_000, depositedInPeriod = 600_000,
+                    items = listOf(SavingItem(deposit, 5_500_000, 500_000), SavingItem(trip, 100_000, 100_000)),
+                    entries = listOf(
+                        SavingEntry(9, SavingMove.FROM_OUTSIDE, 41, 500_000, "정기적금", 1_790_000_000_000L, authorName = "엄마", isFromQueue = true)
+                    )
+                )
+            )
+        )
+        composeRule.onNodeWithText("1,163,900원").assertExists()
+        composeRule.onNodeWithText("이번 달 모은 돈").assertExists()
+        composeRule.onNodeWithText("+600,000원").assertExists()
+
+        composeRule.onNodeWithText("저축").performClick()
+        composeRule.onNodeWithText("남은 예산").assertDoesNotExist()
+        scrollTo("지금까지 모은 돈")
+        composeRule.onNodeWithText("5,600,000원").assertExists()
+        composeRule.onNodeWithText("이번 달 +100,000원").assertExists()
+        composeRule.onNode(hasText("대기내역에서 · 엄마", substring = true)).assertExists()
+
+        composeRule.onNodeWithText("꺼내기").performClick()
+        composeRule.onNodeWithText("여행").performClick()
+        composeRule.onNodeWithText("생활비로 옮김").performClick()
+        composeRule.onNodeWithText("금액 (원)").performTextInput("100001")
+        composeRule.onNodeWithText("저장").assertIsNotEnabled()
+        composeRule.onNodeWithText("금액 (원)").performTextReplacement("100000")
+        composeRule.onNodeWithText("저장").performClick()
+        assertEquals(Triple(SavingMove.TO_LIVING, 42L, 100_000L), savingSaved?.let { Triple(it.move, it.itemId, it.amount) })
+    }
+
+    @Test
+    fun 저축을_쓰지_않으면_모은_돈_줄이_없고_저축_항목을_바로_추가할_수_있다() {
+        setHome(home)
+        composeRule.onNodeWithText("이번 달 모은 돈").assertDoesNotExist()
+        composeRule.onNodeWithText("저축").performClick()
+        scrollTo("적금, 청약처럼 모으는 항목을 정해 주세요.")
+        composeRule.onNodeWithText("저축 항목 정하기").performClick()
+        composeRule.onNodeWithText("저축 항목").assertExists()
+        composeRule.onNodeWithText("+ 항목 추가").performClick()
+        composeRule.onNodeWithText("항목 이름 (예: 적금)").performTextInput("청약")
+        composeRule.onNodeWithText("저장").performClick()
+        assertEquals(listOf(SharedItemKind.SAVING, null, "청약", "🏦", emptyList<String>()), saved)
+    }
+
+    @Test
+    fun 이체로_들어온_적금도_대기내역에서_저축을_고를_수_있다() {
+        var classification: Pair<Long?, Long?>? = null
+        val item = PendingTransactionEntity(
+            id = 7, sourceType = IngestionSource.APP_NOTIFICATION, sourceAppName = "KB", rawText = "정기적금 500,000원",
+            parsedAmount = 500_000, parsedType = TransactionType.TRANSFER, parsedMerchant = "정기적금", occurredAt = 1_790_000_000_000L,
+            suggestedSpaceId = shared.id, suggestedCategoryId = 1, suggestedSubCategoryId = 2, dedupHash = "h7"
+        )
+        composeRule.setContent {
+            HouseholdBookTheme {
+                PendingQueueScreen(
+                    uiState = home.copy(allCategories = listOf(food, grocery, savingRoot, deposit, trip), pendingQueue = listOf(item)),
+                    onApproveSingle = { _, _, _, _, _, _, _, _ -> }, onApproveSplit = { _, _, _ -> }, onApplyMatchedCancel = {},
+                    onLoadCancelCandidates = { _, _ -> }, onLinkCancelTarget = { _, _ -> }, onDismissItem = { _, _, _ -> },
+                    onUpdateClassification = { _, _, _, catId, subId -> classification = catId to subId },
+                    onApproveAll = {}, onSimulateNotification = {}
+                )
+            }
+        }
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("종류"))
+        composeRule.onNodeWithText("합계에서 제외").assertExists()
+        composeRule.onNodeWithText("저축").performClick()
+        composeRule.waitForIdle()
+        assertEquals(40L to 41L, classification)
     }
 }

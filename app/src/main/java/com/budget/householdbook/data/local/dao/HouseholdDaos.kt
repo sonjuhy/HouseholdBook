@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.budget.householdbook.data.local.entity.CategoryEntity
 import com.budget.householdbook.data.local.entity.IgnoredKeywordEntity
@@ -37,7 +38,22 @@ interface LedgerSpaceDao {
     suspend fun updateBudgetAndCycle(spaceId: String, targetAmount: Long, billingStartDay: Int)
 
     @Query("UPDATE ledger_spaces SET memberNamesCsv = :memberNamesCsv, inviteCode = :inviteCode, isRemoteShared = :isShared WHERE id = :spaceId")
-    suspend fun updateShareConfig(spaceId: String, memberNamesCsv: String, inviteCode: String?, isShared: Boolean)
+    suspend fun saveShareConfig(spaceId: String, memberNamesCsv: String, inviteCode: String?, isShared: Boolean)
+
+    @Query("UPDATE transactions SET syncStatus = 'PENDING_UPLOAD' WHERE spaceId = :spaceId AND syncStatus = 'SYNCED'")
+    suspend fun markAllForUpload(spaceId: String)
+
+    /**
+     * 공유 설정 저장. 공유 장부에 새로 연결되는 순간에만 지금까지의 내역을 모두 올릴 대상으로 표시
+     * (같은 장부를 계속 쓰는 동안 전체를 다시 올리면 상대가 고치거나 지운 내역이 예전 내용으로 되돌아감)
+     */
+    @Transaction
+    suspend fun updateShareConfig(spaceId: String, memberNamesCsv: String, inviteCode: String?, isShared: Boolean) {
+        val current = getSpaceById(spaceId)
+        val alreadyConnected = current?.isRemoteShared == true && current.inviteCode == inviteCode
+        if (isShared && inviteCode != null && !alreadyConnected) markAllForUpload(spaceId)
+        saveShareConfig(spaceId, memberNamesCsv, inviteCode, isShared)
+    }
 }
 
 @Dao
@@ -146,17 +162,17 @@ interface TransactionDao {
         endExclusiveMillis: Long
     ): Flow<List<TransactionEntity>>
 
-    /** 한 대분류의 거래 전체 (기간과 상관없이 잔액을 셀 때) */
+    /** 고른 대분류들의 거래 전체 (기간과 상관없이 잔액을 셀 때) */
     @Query(
         """
         SELECT * FROM transactions 
         WHERE spaceId = :spaceId 
-          AND categoryId = :categoryId
+          AND categoryId IN (:categoryIds)
           AND syncStatus != 'PENDING_DELETE'
         ORDER BY transactionDate DESC, id DESC
         """
     )
-    fun observeTransactionsInCategory(spaceId: String, categoryId: Long): Flow<List<TransactionEntity>>
+    fun observeTransactionsInCategories(spaceId: String, categoryIds: List<Long>): Flow<List<TransactionEntity>>
 
     @Query(
         """
@@ -229,14 +245,12 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE spaceId = :spaceId AND syncStatus = 'PENDING_DELETE'")
     suspend fun getPendingDeleteTransactions(spaceId: String): List<TransactionEntity>
 
-    @Query("SELECT * FROM transactions WHERE spaceId = :spaceId AND syncStatus != 'PENDING_DELETE'")
-    suspend fun getAllBySpaceOnce(spaceId: String): List<TransactionEntity>
-
     @Query("SELECT * FROM transactions WHERE remoteId = :remoteId LIMIT 1")
     suspend fun getByRemoteId(remoteId: String): TransactionEntity?
 
-    @Query("UPDATE transactions SET syncStatus = 'SYNCED' WHERE id IN (:ids)")
-    suspend fun markSyncedByIds(ids: List<Long>)
+    /** 올리는 사이에 다시 고친 내역은 그대로 두어 다음 동기화 때 올림 */
+    @Query("UPDATE transactions SET syncStatus = 'SYNCED' WHERE id = :id AND updatedAt = :uploadedUpdatedAt AND syncStatus = 'PENDING_UPLOAD'")
+    suspend fun markUploaded(id: Long, uploadedUpdatedAt: Long)
 
     @Query("UPDATE transactions SET syncStatus = 'SYNCED' WHERE syncStatus = 'PENDING_UPLOAD'")
     suspend fun markAllUploadsSynced()

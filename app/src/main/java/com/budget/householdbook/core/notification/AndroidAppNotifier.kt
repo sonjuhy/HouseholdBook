@@ -156,13 +156,6 @@ class AndroidAppNotifier(private val context: Context) : AppNotifier {
                         )
                     )
             }
-            CollectionStopReason.BANK_INQUIRY_FAILING -> {
-                val text = "은행 내역 자동 불러오기가 계속 실패하고 있어요. 계좌 정보를 확인해 주세요."
-                builder.setContentTitle("은행 내역을 불러오지 못하고 있어요")
-                    .setContentText(text)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                    .setContentIntent(openAppIntent(MainActivity.TAB_SETTINGS, requestCode = REQUEST_STATUS + 1))
-            }
         }
         return post(CHANNEL_STATUS, TAG_STATUS, reason.ordinal, builder)
     }
@@ -240,7 +233,7 @@ class AndroidAppNotifier(private val context: Context) : AppNotifier {
         system.createNotificationChannels(
             listOf(
                 NotificationChannel(CHANNEL_PENDING, CHANNEL_NAMES.getValue(CHANNEL_PENDING), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "결제 알림·문자가 대기내역에 들어오면 알려주고, 알림에서 바로 저장할 수 있어요"
+                    description = "결제 알림이 대기내역에 들어오면 알려주고, 알림에서 바로 저장할 수 있어요"
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
                 },
                 NotificationChannel(CHANNEL_BUDGET, CHANNEL_NAMES.getValue(CHANNEL_BUDGET), NotificationManager.IMPORTANCE_DEFAULT).apply {

@@ -39,7 +39,7 @@ class UpdateTransactionUseCaseTest {
         )
         val transactions = FakeTransactionRepository(listOf(tx(1, shared), tx(2, personal)))
         val sync = FakeSharedSyncRepository()
-        return Triple(transactions, sync, UpdateTransactionUseCase(transactions, SyncSharedChangesUseCase(settings, spaces, sync)))
+        return Triple(transactions, sync, UpdateTransactionUseCase(transactions, SyncSharedChangesUseCase(settings, spaces, sync), FakeCategoryRepository(emptyList())))
     }
 
     @Test

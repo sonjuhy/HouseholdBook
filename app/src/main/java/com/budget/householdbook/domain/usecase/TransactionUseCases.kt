@@ -4,6 +4,7 @@ import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.UserTier
+import com.budget.householdbook.domain.repository.CategoryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.SharedSyncRepository
@@ -18,7 +19,8 @@ class AddManualTransactionUseCase(
     private val transactionRepository: TransactionRepository,
     private val spaceRepository: LedgerSpaceRepository,
     private val settingsRepository: SettingsRepository,
-    private val sharedSyncRepository: SharedSyncRepository
+    private val sharedSyncRepository: SharedSyncRepository,
+    private val categoryRepository: CategoryRepository
 ) {
     suspend operator fun invoke(
         spaceId: String,
@@ -36,7 +38,7 @@ class AddManualTransactionUseCase(
             TransactionEntity(
                 remoteId = UUID.randomUUID().toString(),
                 spaceId = spaceId,
-                type = type,
+                type = categoryRepository.typeToSave(type, categoryId),
                 amount = amount,
                 categoryId = categoryId,
                 subCategoryId = subCategoryId,
@@ -110,7 +112,8 @@ class DeleteTransactionUseCase(
  */
 class UpdateTransactionUseCase(
     private val transactionRepository: TransactionRepository,
-    private val syncSharedChanges: SyncSharedChangesUseCase
+    private val syncSharedChanges: SyncSharedChangesUseCase,
+    private val categoryRepository: CategoryRepository
 ) {
     suspend operator fun invoke(
         transactionId: Long,
@@ -135,7 +138,7 @@ class UpdateTransactionUseCase(
             categoryId = categoryId,
             subCategoryId = subCategoryId,
             memo = memo.trim(),
-            type = type
+            type = categoryRepository.typeToSave(type, categoryId)
         )
         if (edited == tx) return null
 

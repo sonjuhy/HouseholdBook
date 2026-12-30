@@ -39,12 +39,12 @@ data class BudgetAlert(
     val target: Long,
     /** 이번 주기 수입 (쓸 수 있는 금액에 더해짐) */
     val income: Long = 0L,
-    /** 이번 주기에 비상금으로 옮긴 금액 (쓸 수 있는 금액에서 빠짐) */
-    val movedToPocket: Long = 0L,
+    /** 이번 주기에 비상금·저축으로 옮긴 금액 (쓸 수 있는 금액에서 빠짐) */
+    val movedToReserves: Long = 0L,
     val remainingDays: Int
 ) {
-    /** 쓸 수 있는 금액 = 목표 예산 + 수입 - 비상금으로 옮긴 금액 */
-    val available: Long get() = target + income - movedToPocket
+    /** 쓸 수 있는 금액 = 목표 예산 + 수입 - 비상금·저축으로 옮긴 금액 */
+    val available: Long get() = target + income - movedToReserves
     val remaining: Long get() = available - spent
 }
 
@@ -58,18 +58,12 @@ data class BudgetAlertRecord(
 /** 결제 내역 자동 수집이 멈춘 이유 */
 enum class CollectionStopReason {
     /** 결제 알림 읽기 권한이 꺼짐 */
-    NOTIFICATION_ACCESS_OFF,
-
-    /** 은행 계좌 자동 불러오기가 계속 실패 */
-    BANK_INQUIRY_FAILING
+    NOTIFICATION_ACCESS_OFF
 }
 
 /** 자동 수집 상태 알림을 위한 기록 */
 data class CollectionAlertState(
     /** 알림 읽기 권한이 한 번이라도 켜져 있었는지 (처음부터 안 쓰는 사람에게는 알리지 않음) */
     val notificationAccessEverEnabled: Boolean = false,
-    val notificationAccessAlertSent: Boolean = false,
-    /** 은행 자동 불러오기 연속 실패 횟수 */
-    val bankInquiryFailures: Int = 0,
-    val bankInquiryAlertSent: Boolean = false
+    val notificationAccessAlertSent: Boolean = false
 )

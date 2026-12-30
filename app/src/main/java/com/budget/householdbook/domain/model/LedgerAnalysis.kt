@@ -8,6 +8,7 @@ enum class SpendArea(val label: String) { LIVING("생활비"), FIXED("고정비"
 
 /**
  * 장부 > 분석에서 고른 조건
+ * @property type 이체/제외([TransactionType.TRANSFER])는 저축에 넣은 돈만 봄 (공통 생활비만)
  * @property fromMonthOffset 시작 정산 주기 (0 = 이번 주기, -1 = 지난 주기)
  * @property toMonthOffset 끝 정산 주기 (같으면 한 달 보기)
  * @property areas 볼 영역. 공통 생활비의 지출에만 적용
@@ -20,8 +21,13 @@ data class AnalysisQuery(
     val keyword: String = "",
     val areas: Set<SpendArea> = SpendArea.entries.toSet()
 ) {
+    val typeName: String get() = type.analysisName
     val isSingleMonth: Boolean get() = fromMonthOffset == toMonthOffset
 }
+
+/** 분석에서 부르는 유형 이름 */
+val TransactionType.analysisName: String
+    get() = if (this == TransactionType.TRANSFER) "저축" else displayName
 
 data class MonthAmount(
     val monthOffset: Int,

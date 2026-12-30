@@ -15,7 +15,6 @@ import java.util.concurrent.TimeUnit
 /**
  * WorkManager 백그라운드 작업 예약 창구
  * - SyncWorker: 오프라인에서 쌓인 공통 생활비 변경(PENDING_UPLOAD / PENDING_DELETE)을 인터넷 연결 시 업로드
- * - QuickInquiryWorker: [Beta] KB 빠른조회 주기적 자동 갱신
  * - StatusCheckWorker: 결제 알림 읽기 권한이 꺼져 자동 기록이 멈췄는지 확인
  * - CsvExportWorker: 고른 날짜·시각에 거래 내역을 CSV로 저장
  */
@@ -56,25 +55,6 @@ class BackgroundWorkScheduler(private val context: Context) : BackgroundTaskSche
         workManager.enqueueUniquePeriodicWork(STATUS_CHECK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
-    /**
-     * KB 빠른조회 자동 갱신 켜기/끄기 및 주기 변경
-     */
-    override fun applyKbAutoInquiry(enabled: Boolean, intervalHours: Int) {
-        if (!enabled) {
-            workManager.cancelUniqueWork(KB_QUICK_INQUIRY)
-            return
-        }
-        val request = PeriodicWorkRequestBuilder<QuickInquiryWorker>(
-            intervalHours.coerceIn(MIN_KB_INTERVAL_HOURS, MAX_KB_INTERVAL_HOURS).toLong(),
-            TimeUnit.HOURS
-        )
-            .setConstraints(networkConstraint)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
-            .build()
-        // 주기가 바뀌었을 수 있으므로 UPDATE로 기존 예약을 갱신
-        workManager.enqueueUniquePeriodicWork(KB_QUICK_INQUIRY, ExistingPeriodicWorkPolicy.UPDATE, request)
-    }
-
     override fun applyCsvSchedule(runAtMillis: Long?) {
         if (runAtMillis == null) {
             workManager.cancelUniqueWork(CSV_EXPORT)
@@ -101,15 +81,9 @@ class BackgroundWorkScheduler(private val context: Context) : BackgroundTaskSche
         const val CSV_EXPORT = "household_csv_export"
         const val SYNC_ONE_TIME = "household_shared_sync_once"
         const val SYNC_PERIODIC = "household_shared_sync_periodic"
-        const val KB_QUICK_INQUIRY = "household_kb_quick_inquiry"
         const val STATUS_CHECK = "household_collection_status_check"
         private const val STATUS_CHECK_HOURS = 12L
 
         private const val PERIODIC_SYNC_HOURS = 6L
-        const val MIN_KB_INTERVAL_HOURS = 1
-        const val MAX_KB_INTERVAL_HOURS = 24
-
-        /** 설정 화면에서 고를 수 있는 KB 자동 조회 주기(시간) */
-        val KB_INTERVAL_OPTIONS = listOf(3, 6, 12, 24)
     }
 }

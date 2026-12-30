@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.budget.householdbook.domain.model.MemberNames
+import com.budget.householdbook.domain.usecase.SharedItemKind
 import com.budget.householdbook.ui.mealsaver.CustomMealSavingDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,29 +78,39 @@ fun DashboardScreen(
     onRecordQuickMeal: (MealType) -> Unit,
     onRecordCustomMeal: (amount: Long, label: String) -> Unit,
     onUpdateBudgetAndDay: (Long, Int) -> Unit,
-    onSaveFixedCostItem: (itemId: Long?, name: String, emoji: String, paymentNames: List<String>) -> Unit,
-    onDeleteFixedCostItem: (itemId: Long) -> Unit,
+    onSaveSharedItem: (kind: SharedItemKind, itemId: Long?, name: String, emoji: String, paymentNames: List<String>) -> Unit,
+    onDeleteSharedItem: (kind: SharedItemKind, itemId: Long) -> Unit,
     onSaveSharedPocketEntry: (PocketEdit) -> Unit,
-    onDeleteSharedPocketEntry: (transactionId: Long) -> Unit
+    onDeleteSharedPocketEntry: (transactionId: Long) -> Unit,
+    onSaveSavingEntry: (SavingEdit) -> Unit,
+    onDeleteSavingEntry: (transactionId: Long) -> Unit
 ) {
     var showBudgetEditDialog by remember { mutableStateOf(false) }
     var showCustomMealDialog by remember { mutableStateOf(false) }
     val isShared = uiState.currentSpace.type == SpaceType.SHARED
     var sharedTab by rememberSaveable { mutableStateOf(SharedHomeTab.LIVING) }
-    var showFixedCostItems by rememberSaveable { mutableStateOf(false) }
+    // 항목을 정하고 있는 영역 (null이면 홈)
+    var editingItems by rememberSaveable { mutableStateOf<SharedItemKind?>(null) }
 
-    if (isShared && showFixedCostItems) {
-        BackHandler { showFixedCostItems = false }
-        FixedCostItemsScreen(
-            items = uiState.fixedCost.items,
-            onBack = { showFixedCostItems = false },
-            onSaveItem = onSaveFixedCostItem,
-            onDeleteItem = onDeleteFixedCostItem
+    editingItems?.takeIf { isShared }?.let { kind ->
+        BackHandler { editingItems = null }
+        SharedItemsScreen(
+            kind = kind,
+            items = when (kind) {
+                SharedItemKind.FIXED -> uiState.fixedCost.items.map { SharedItem(it.category, it.paymentNames) }
+                SharedItemKind.SAVING -> uiState.saving.items.map { SharedItem(it.category, it.paymentNames) }
+            },
+            onBack = { editingItems = null },
+            onSaveItem = { id, name, emoji, names -> onSaveSharedItem(kind, id, name, emoji, names) },
+            onDeleteItem = { onDeleteSharedItem(kind, it) }
         )
         return
     }
+    val monthLabel = if (uiState.monthOffset == 0) "이번 달" else "${uiState.billingPeriod.startDate.monthValue}월에"
     val showFixedCost = isShared && sharedTab == SharedHomeTab.FIXED
     val showSharedPocket = isShared && sharedTab == SharedHomeTab.POCKET
+    val showSaving = isShared && sharedTab == SharedHomeTab.SAVING
+    val showLiving = !showFixedCost && !showSharedPocket && !showSaving
 
     LazyColumn(
         modifier = Modifier
@@ -171,6 +182,7 @@ fun DashboardScreen(
                     livingAmount = uiState.totalSpentAmount,
                     fixedAmount = uiState.fixedCostAmount,
                     pocketAmount = uiState.pocketSpentAmount,
+                    savedAmount = uiState.saving.depositedInPeriod.takeIf { uiState.saving.isInUse },
                     onChangeMonthOffset = onChangeMonthOffset
                 )
             }
@@ -188,7 +200,7 @@ fun DashboardScreen(
                 FixedCostContent(
                     fixedCost = uiState.fixedCost,
                     monthOffset = uiState.monthOffset,
-                    onEditItems = { showFixedCostItems = true },
+                    onEditItems = { editingItems = SharedItemKind.FIXED },
                     onChangeMonthOffset = onChangeMonthOffset
                 )
             }
@@ -198,15 +210,27 @@ fun DashboardScreen(
             item {
                 SharedPocketContent(
                     pocket = uiState.sharedPocket,
-                    monthLabel = if (uiState.monthOffset == 0) "이번 달" else "${uiState.billingPeriod.startDate.monthValue}월에",
+                    monthLabel = monthLabel,
                     onSave = onSaveSharedPocketEntry,
                     onDelete = onDeleteSharedPocketEntry
                 )
             }
         }
 
+        if (showSaving) {
+            item {
+                SavingContent(
+                    saving = uiState.saving,
+                    monthLabel = monthLabel,
+                    onEditItems = { editingItems = SharedItemKind.SAVING },
+                    onSave = onSaveSavingEntry,
+                    onDelete = onDeleteSavingEntry
+                )
+            }
+        }
+
         // 2. 목표 예산 카드
-        if (!showFixedCost && !showSharedPocket) item {
+        if (showLiving) item {
             val isOverBudget = uiState.remainingBudgetAmount < 0L
             val progress = uiState.budgetUsageRatio.coerceIn(0f, 1f)
             val progressColor = when {
@@ -331,29 +355,9 @@ fun DashboardScreen(
                         }
                     }
 
-                    // 비상금과 오간 돈 (용돈 ↔ 내 비상금, 생활비 ↔ 공용 비상금): 지출·수입이 아니라 쓸 수 있는 금액에서 빼거나 더함
-                    if (uiState.movedToPocketAmount != 0L) {
-                        val moved = uiState.movedToPocketAmount
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (moved > 0L) "비상금으로 옮김" else "비상금에서 받음",
-                                fontSize = 13.sp,
-                                color = IosSystemGray
-                            )
-                            Text(
-                                text = CurrencyAndDateFormatter.formatSignedWon(moved, isIncome = moved < 0L),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                    // 비상금(용돈 ↔ 내 비상금, 생활비 ↔ 공용 비상금)·저축과 오간 돈: 지출·수입이 아니라 쓸 수 있는 금액에서 빼거나 더함
+                    MovedAmountRow("비상금", uiState.movedToPocketAmount)
+                    MovedAmountRow("저축", uiState.movedToSavingAmount)
 
                     Spacer(modifier = Modifier.height(6.dp))
 
@@ -401,7 +405,7 @@ fun DashboardScreen(
         }
 
         // 3. 집밥 절약 빠른 카운트 카드
-        if (!showFixedCost && !showSharedPocket) item {
+        if (showLiving) item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IosSectionHeader(
                     title = "집밥 절약 기록",
@@ -465,7 +469,7 @@ fun DashboardScreen(
         }
 
         // 4. 방안 3 적용: Apple Inset Grouped Table 스타일 카테고리 & 들여쓰기(Sub-Row) 세부 카테고리 지출 요약
-        if (!showFixedCost && !showSharedPocket) item {
+        if (showLiving) item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IosSectionHeader(title = "카테고리 및 세부 카테고리별 지출")
 
@@ -629,6 +633,30 @@ fun DashboardScreen(
                 showCustomMealDialog = false
             },
             onDismiss = { showCustomMealDialog = false }
+        )
+    }
+}
+
+/** 예산에서 비상금·저축으로 옮긴 돈 (음수면 받은 돈). 없으면 보이지 않음 */
+@Composable
+private fun MovedAmountRow(name: String, moved: Long) {
+    if (moved == 0L) return
+    Spacer(modifier = Modifier.height(6.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = if (moved > 0L) "${name}으로 옮김" else "${name}에서 받음",
+            fontSize = 13.sp,
+            color = IosSystemGray
+        )
+        Text(
+            text = CurrencyAndDateFormatter.formatSignedWon(moved, isIncome = moved < 0L),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

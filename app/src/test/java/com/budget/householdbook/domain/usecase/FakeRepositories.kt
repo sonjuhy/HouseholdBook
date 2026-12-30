@@ -11,7 +11,6 @@ import com.budget.householdbook.data.local.entity.PendingTransactionEntity
 import com.budget.householdbook.data.local.entity.PocketEntryEntity
 import com.budget.householdbook.data.local.entity.TransactionEntity
 import com.budget.householdbook.data.sync.GoogleLoginResult
-import com.budget.householdbook.domain.model.QuickInquiryCredentials
 import com.budget.householdbook.domain.model.SharedRoomInfo
 import com.budget.householdbook.domain.model.MealPeriodTotal
 import com.budget.householdbook.domain.model.MealPriceConfig
@@ -23,7 +22,6 @@ import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.UserTier
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
-import com.budget.householdbook.domain.repository.KbQuickInquiryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.MealRepository
 import com.budget.householdbook.domain.repository.MealWidgetRefresher
@@ -75,9 +73,6 @@ class FakeSettingsRepository(initial: AppUserSettings = AppUserSettings()) : Set
         state.value = state.value.copy(isLoggedIn = false, userUid = "", userEmail = "", userTier = UserTier.FREE)
     }
     override suspend fun updateMealPriceConfig(config: MealPriceConfig) { state.value = state.value.copy(mealPriceConfig = config) }
-    override suspend fun setKbAutoInquiry(enabled: Boolean, intervalHours: Int) {
-        state.value = state.value.copy(kbAutoInquiryEnabled = enabled, kbAutoInquiryIntervalHours = intervalHours)
-    }
     override suspend fun setExcludedSources(ids: Set<String>) {
         state.value = state.value.copy(excludedSourceIds = ids)
     }
@@ -197,8 +192,8 @@ class FakeTransactionRepository(transactions: List<TransactionEntity> = emptyLis
                 it.syncStatus != SyncStatus.PENDING_DELETE
         }
     }
-    override fun observeTransactionsInCategory(spaceId: String, categoryId: Long) = state.map { list ->
-        list.filter { it.spaceId == spaceId && it.categoryId == categoryId && it.syncStatus != SyncStatus.PENDING_DELETE }
+    override fun observeTransactionsInCategories(spaceId: String, categoryIds: List<Long>) = state.map { list ->
+        list.filter { it.spaceId == spaceId && it.categoryId in categoryIds && it.syncStatus != SyncStatus.PENDING_DELETE }
             .sortedWith(compareByDescending<TransactionEntity> { it.transactionDate }.thenByDescending { it.id })
     }
     override suspend fun getById(transactionId: Long) = state.value.firstOrNull { it.id == transactionId }
@@ -364,15 +359,6 @@ class FakeLocalDataResetter : LocalDataResetter {
     override fun wipeAllLocalData() { wiped = true }
 }
 
-class FakeKbQuickInquiryRepository(
-    credentials: QuickInquiryCredentials = QuickInquiryCredentials(),
-    var drafts: Result<List<ParsedNotificationDraft>> = Result.success(emptyList())
-) : KbQuickInquiryRepository {
-    override val credentialsFlow = MutableStateFlow(credentials)
-    override fun saveCredentials(credentials: QuickInquiryCredentials) { credentialsFlow.value = credentials }
-    override suspend fun fetchRecentTransactions(userRealName: String) = drafts
-}
-
 class CountingWidgetRefresher : MealWidgetRefresher {
     var count = 0
     override fun refresh() { count++ }
@@ -419,7 +405,6 @@ class FakeBackgroundTaskScheduler : BackgroundTaskScheduler {
     override fun applyCsvSchedule(runAtMillis: Long?) { csvRunAt = runAtMillis }
     override fun ensureCsvSchedule(runAtMillis: Long) { if (csvRunAt == null) csvRunAt = runAtMillis }
     override fun ensurePeriodicSync() = Unit
-    override fun applyKbAutoInquiry(enabled: Boolean, intervalHours: Int) = Unit
     override fun ensurePeriodicStatusCheck() = Unit
 }
 

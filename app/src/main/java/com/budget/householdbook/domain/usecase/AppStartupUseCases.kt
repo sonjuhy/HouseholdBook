@@ -278,7 +278,7 @@ class InsertSampleDataUseCase(
                     amount = 500_000L,
                     categoryId = personalIncomeId,
                     subCategoryId = null,
-                    merchantOrTitle = "10월 개인 용돈",
+                    merchantOrTitle = "이번 달 개인 용돈",
                     memo = "정기 용돈",
                     authorName = "나",
                     transactionDate = now - 200_000_000L
@@ -332,9 +332,9 @@ class InsertSampleDataUseCase(
             // 2) 기존 결제 취소 자동 매칭 건 (어제 쿠팡 18,900원 결제와 매칭됨)
             pendingQueueRepository.insertIgnoreDuplicate(
                 PendingTransactionEntity(
-                    sourceType = IngestionSource.SMS,
-                    sourceAppName = "문자(SMS)",
-                    rawText = "[Web발신] KB국민카드 18,900원 승인취소 쿠팡(로켓배송)",
+                    sourceType = IngestionSource.APP_NOTIFICATION,
+                    sourceAppName = "KB Pay(국민카드)",
+                    rawText = "[KB Pay] KB국민카드 18,900원 승인취소 쿠팡(로켓배송)",
                     parsedAmount = 18_900L,
                     parsedType = TransactionType.EXPENSE,
                     parsedMerchant = "쿠팡(로켓배송)",

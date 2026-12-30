@@ -71,14 +71,22 @@ internal fun sliceColor(index: Int): Color =
 @Composable
 internal fun areaColor(area: SpendArea): Color = sliceColor(area.ordinal)
 
+/** 저축의 색 (영역 색과 구분되는 보라) */
+@Composable
+internal fun savingColor(): Color = if (LocalIsDarkTheme.current) Color(0xFF9A6CE0) else Color(0xFF8E5BD9)
+
 /**
  * 분류마다 그래프 색 ([categories]와 같은 순서)
  * - 공통 생활비의 지출은 영역 색을 따르고, 같은 영역의 분류는 금액이 큰 순서로 옅어짐
+ * - 저축이면 [baseColor]에서 금액이 큰 순서로 옅어짐
  * - 영역을 나누지 않으면 (용돈, 수입) 금액이 큰 순서의 색
  */
 @Composable
-internal fun categoryColors(categories: List<CategoryAmount>): List<Color> {
+internal fun categoryColors(categories: List<CategoryAmount>, baseColor: Color? = null): List<Color> {
     val surface = MaterialTheme.colorScheme.surface
+    if (baseColor != null) {
+        return categories.indices.map { lerp(baseColor, surface, AreaTints.getOrElse(it) { AreaTints.last() }) }
+    }
     if (categories.all { it.area == null }) return categories.indices.map { sliceColor(it) }
     val seen = mutableMapOf<SpendArea, Int>()
     return categories.mapIndexed { index, category ->

@@ -13,22 +13,6 @@ enum class InstitutionGroup(val displayName: String) {
 }
 
 /**
- * 로그인 없이 계좌 거래내역을 조회하는 은행 서비스(빠른조회 등)의 앱 지원 상태
- * - SUPPORTED_BETA: 앱에서 불러오기 가능 [Beta]
- * - NOT_YET_SUPPORTED: 은행은 서비스를 제공하지만 앱 연동은 아직 준비 중
- * - NOT_OFFERED: 은행이 이런 서비스를 제공하지 않음 (알림·문자 수집으로만 가져옴)
- */
-enum class QuickInquiryStatus { SUPPORTED_BETA, NOT_YET_SUPPORTED, NOT_OFFERED }
-
-data class QuickInquiryInfo(
-    val status: QuickInquiryStatus,
-    /** 은행에서 부르는 서비스 이름 (예: 빠른조회, 스피드계좌조회) */
-    val serviceName: String? = null,
-    /** 은행 인터넷뱅킹에서 미리 등록하는 경로 */
-    val registerPath: String? = null
-)
-
-/**
  * 결제·입출금 알림을 읽어올 수 있는 금융기관
  * @param packageNames Google Play 앱 패키지 이름 (2026-10 Play 스토어에서 확인)
  * @param textAliases 문자·알림 본문에서 이 금융기관을 알아보는 단어 (짧고 흔한 단어는 오인식이 생기므로 넣지 않음)
@@ -38,8 +22,7 @@ data class FinancialInstitution(
     val displayName: String,
     val group: InstitutionGroup,
     val packageNames: List<String>,
-    val textAliases: List<String>,
-    val quickInquiry: QuickInquiryInfo = QuickInquiryInfo(QuickInquiryStatus.NOT_OFFERED)
+    val textAliases: List<String>
 )
 
 /**
@@ -51,71 +34,58 @@ object FinancialInstitutions {
     const val OTHER_ID = "OTHER"
     const val OTHER_DISPLAY_NAME = "그 외 금융 앱·문자"
 
-    private fun notYet(serviceName: String, registerPath: String) =
-        QuickInquiryInfo(QuickInquiryStatus.NOT_YET_SUPPORTED, serviceName, registerPath)
-
     val ALL: List<FinancialInstitution> = listOf(
         // 시중은행
         FinancialInstitution(
             id = "KB", displayName = "KB국민은행", group = InstitutionGroup.COMMERCIAL,
             packageNames = listOf("com.kbstar.kbbank"),
-            textAliases = listOf("KB국민은행", "국민은행", "KB스타뱅킹", "KB국민", "[KB]"),
-            quickInquiry = QuickInquiryInfo(QuickInquiryStatus.SUPPORTED_BETA, "빠른조회", "KB국민은행 인터넷뱅킹 > 빠른조회 > 빠른조회 서비스 등록")
+            textAliases = listOf("KB국민은행", "국민은행", "KB스타뱅킹", "KB국민", "[KB]")
         ),
         FinancialInstitution(
             id = "SHINHAN", displayName = "신한은행", group = InstitutionGroup.COMMERCIAL,
             packageNames = listOf("com.shinhan.sbanking"),
-            textAliases = listOf("신한은행", "신한SOL", "슈퍼SOL", "[신한]"),
-            quickInquiry = notYet("간편조회서비스", "신한은행 인터넷뱅킹 > 고객센터 > 회원서비스 > 간편조회서비스 > 계좌등록")
+            textAliases = listOf("신한은행", "신한SOL", "슈퍼SOL", "[신한]")
         ),
         FinancialInstitution(
             id = "WOORI", displayName = "우리은행", group = InstitutionGroup.COMMERCIAL,
             packageNames = listOf("com.wooribank.smart.npib"),
-            textAliases = listOf("우리은행", "우리WON", "[우리]"),
-            quickInquiry = notYet("스피드계좌조회", "우리은행 인터넷뱅킹 > 빠른메뉴 > 스피드계좌조회")
+            textAliases = listOf("우리은행", "우리WON", "[우리]")
         ),
         FinancialInstitution(
             id = "HANA", displayName = "하나은행", group = InstitutionGroup.COMMERCIAL,
             packageNames = listOf("com.hanabank.oqf", "com.kebhana.hanapush"),
-            textAliases = listOf("하나은행", "하나원큐", "[하나]"),
-            quickInquiry = notYet("빠른조회서비스", "하나은행 인터넷뱅킹 > 빠른조회서비스 > 빠른조회계좌설정")
+            textAliases = listOf("하나은행", "하나원큐", "[하나]")
         ),
         FinancialInstitution(
             id = "SC", displayName = "SC제일은행", group = InstitutionGroup.COMMERCIAL,
             packageNames = listOf("com.scbank.ma30"),
-            textAliases = listOf("SC제일은행", "SC제일", "제일은행"),
-            quickInquiry = notYet("스피드조회", "SC제일은행 인터넷뱅킹 > 서비스 및 설정 > 통장관리 > 스피드조회등록")
+            textAliases = listOf("SC제일은행", "SC제일", "제일은행")
         ),
         FinancialInstitution(
             id = "CITI", displayName = "한국씨티은행", group = InstitutionGroup.COMMERCIAL,
             packageNames = listOf("kr.co.citibank.citimobile"),
-            textAliases = listOf("한국씨티은행", "씨티은행", "씨티"),
-            quickInquiry = notYet("간편서비스", "씨티은행 인터넷뱅킹 > 거래내역조회 > 간편서비스")
+            textAliases = listOf("한국씨티은행", "씨티은행", "씨티")
         ),
         // 특수은행
         FinancialInstitution(
             id = "NH", displayName = "NH농협은행", group = InstitutionGroup.SPECIAL,
             packageNames = listOf("nh.smart.banking", "com.nonghyup.nhallonebank"),
-            textAliases = listOf("NH농협은행", "농협은행", "NH농협", "NH올원", "[농협]", "농협"),
-            quickInquiry = notYet("빠른조회", "농협 인터넷뱅킹 > 빠른조회 > 빠른조회 등록하기")
+            textAliases = listOf("NH농협은행", "농협은행", "NH농협", "NH올원", "[농협]", "농협")
         ),
         FinancialInstitution(
             id = "IBK", displayName = "IBK기업은행", group = InstitutionGroup.SPECIAL,
             packageNames = listOf("com.ibk.android.ionebank"),
-            textAliases = listOf("IBK기업은행", "기업은행", "i-ONE", "IBK"),
-            quickInquiry = notYet("빠른서비스", "기업은행 인터넷뱅킹 > 계좌조회 > 빠른서비스 신청")
+            textAliases = listOf("IBK기업은행", "기업은행", "i-ONE", "IBK")
         ),
         FinancialInstitution(
             id = "KDB", displayName = "KDB산업은행", group = InstitutionGroup.SPECIAL,
             packageNames = listOf("co.kr.kdb.android.smartkdb"),
-            textAliases = listOf("KDB산업은행", "산업은행", "KDB"),
-            quickInquiry = notYet("빠른조회", "산업은행 인터넷뱅킹 > 뱅킹관리 > 고객정보관리 > 조회계좌 등록")
+            textAliases = listOf("KDB산업은행", "산업은행", "KDB")
         ),
         FinancialInstitution(
             id = "SUHYUP", displayName = "Sh수협은행", group = InstitutionGroup.SPECIAL,
             packageNames = listOf("com.suhyup.psmb", "com.suhyup.pesmb"),
-            textAliases = listOf("Sh수협은행", "수협은행", "수협"),
-            quickInquiry = notYet("간편조회서비스", "수협은행 인터넷뱅킹 > My정보 > 계좌정보관리 > 간편조회서비스")
+            textAliases = listOf("Sh수협은행", "수협은행", "수협")
         ),
         // 인터넷은행 (로그인 없는 웹 조회 서비스 없음 → 알림 수집)
         FinancialInstitution(
@@ -137,38 +107,32 @@ object FinancialInstitutions {
         FinancialInstitution(
             id = "BUSAN", displayName = "BNK부산은행", group = InstitutionGroup.REGIONAL,
             packageNames = listOf("kr.co.busanbank.mbp"),
-            textAliases = listOf("BNK부산은행", "부산은행"),
-            quickInquiry = notYet("빠른조회서비스", "부산은행 인터넷뱅킹 > 빠른조회서비스 > 빠른조회계좌 등록")
+            textAliases = listOf("BNK부산은행", "부산은행")
         ),
         FinancialInstitution(
             id = "KYONGNAM", displayName = "BNK경남은행", group = InstitutionGroup.REGIONAL,
             packageNames = listOf("com.knb.psb"),
-            textAliases = listOf("BNK경남은행", "경남은행"),
-            quickInquiry = notYet("빠른서비스", "경남은행 영업점 또는 인터넷뱅킹에서 신청")
+            textAliases = listOf("BNK경남은행", "경남은행")
         ),
         FinancialInstitution(
             id = "IM", displayName = "iM뱅크(대구은행)", group = InstitutionGroup.REGIONAL,
             packageNames = listOf("kr.co.dgb.dgbm"),
-            textAliases = listOf("iM뱅크", "아이엠뱅크", "대구은행", "DGB"),
-            quickInquiry = notYet("안전계좌조회", "iM뱅크 인터넷뱅킹 > 안전계좌조회 > 안전계좌 신청")
+            textAliases = listOf("iM뱅크", "아이엠뱅크", "대구은행", "DGB")
         ),
         FinancialInstitution(
             id = "KWANGJU", displayName = "광주은행", group = InstitutionGroup.REGIONAL,
             packageNames = listOf("com.kjbank.asb.pbanking"),
-            textAliases = listOf("광주은행"),
-            quickInquiry = notYet("빠른서비스", "영업점 신청 후 광주은행 인터넷뱅킹 > 마이뱅킹관리 > 빠른서비스 사용계좌관리")
+            textAliases = listOf("광주은행")
         ),
         FinancialInstitution(
             id = "JEONBUK", displayName = "전북은행", group = InstitutionGroup.REGIONAL,
             packageNames = listOf("kr.co.jbbank.privatebank"),
-            textAliases = listOf("전북은행"),
-            quickInquiry = notYet("빠른서비스", "전북은행 영업점 또는 인터넷뱅킹에서 신청")
+            textAliases = listOf("전북은행")
         ),
         FinancialInstitution(
             id = "JEJU", displayName = "제주은행", group = InstitutionGroup.REGIONAL,
             packageNames = listOf("com.jejubank.smartnew"),
-            textAliases = listOf("제주은행"),
-            quickInquiry = notYet("바로바로서비스", "제주은행 인터넷뱅킹 > 사용자관리 > 바로바로서비스 신청")
+            textAliases = listOf("제주은행")
         ),
         // 상호금융·우체국
         FinancialInstitution(
@@ -179,20 +143,17 @@ object FinancialInstitutions {
         FinancialInstitution(
             id = "MG", displayName = "새마을금고", group = InstitutionGroup.COOPERATIVE,
             packageNames = listOf("com.smg.spbs"),
-            textAliases = listOf("새마을금고", "MG더뱅킹"),
-            quickInquiry = notYet("빠른조회", "새마을금고 인터넷뱅킹 > 뱅킹관리 > 계좌관리 > 즉시조회계좌관리")
+            textAliases = listOf("새마을금고", "MG더뱅킹")
         ),
         FinancialInstitution(
             id = "CU", displayName = "신협", group = InstitutionGroup.COOPERATIVE,
             packageNames = listOf("kr.co.cu.onbank"),
-            textAliases = listOf("신협"),
-            quickInquiry = notYet("조회전용서비스", "신협 인터넷뱅킹 > 조회전용서비스 > 신규등록")
+            textAliases = listOf("신협")
         ),
         FinancialInstitution(
             id = "EPOST", displayName = "우체국", group = InstitutionGroup.COOPERATIVE,
             packageNames = listOf("com.epost.psf.sdsi"),
-            textAliases = listOf("우체국"),
-            quickInquiry = notYet("간편조회", "우체국 인터넷뱅킹 > 예금간편서비스 > 간편조회 계좌등록")
+            textAliases = listOf("우체국")
         ),
         // 카드·간편결제
         FinancialInstitution(

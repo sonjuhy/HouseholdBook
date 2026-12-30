@@ -1,7 +1,5 @@
 package com.budget.householdbook.ui.queue
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Icon
@@ -31,7 +29,6 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -57,7 +54,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.budget.householdbook.core.notification.AndroidAppNotifier
+import com.budget.householdbook.domain.model.isSavingRoot
+import com.budget.householdbook.domain.model.savingCategories
+import com.budget.householdbook.domain.model.savingItems
 import com.budget.householdbook.ui.settings.rememberEnableNotifications
+import com.budget.householdbook.ui.settings.rememberOpenNotificationAccess
 import com.budget.householdbook.core.common.CurrencyAndDateFormatter
 import com.budget.householdbook.core.database.AppDatabase
 import com.budget.householdbook.core.designsystem.IosCategorySelectorField
@@ -78,7 +79,6 @@ import com.budget.householdbook.domain.model.QueueKind
 import com.budget.householdbook.domain.model.SecondPocket
 import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.TransactionType
-import com.budget.householdbook.domain.model.SpendArea
 import com.budget.householdbook.domain.model.fixedCostCategoryIds
 import com.budget.householdbook.domain.model.isSharedPocketMove
 import com.budget.householdbook.domain.model.isSharedPocketRoot
@@ -118,8 +118,7 @@ fun PendingQueueScreen(
         subCategoryId: Long?
     ) -> Unit,
     onApproveAll: () -> Unit,
-    onSimulateNotification: (Int) -> Unit,
-    onRunKbQuickInquiryBeta: () -> Unit
+    onSimulateNotification: (Int) -> Unit
 ) {
     val context = LocalContext.current
     var hasNotiPermission by remember {
@@ -129,6 +128,7 @@ fun PendingQueueScreen(
         mutableStateOf(AndroidAppNotifier.canNotify(context, AndroidAppNotifier.CHANNEL_PENDING))
     }
     val enableNotifications = rememberEnableNotifications()
+    val openNotificationAccess = rememberOpenNotificationAccess()
     // Android 설정에서 바꾸고 돌아온 경우 반영
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasNotiPermission = FinancialNotificationListenerService.isNotificationAccessGranted(context)
@@ -197,33 +197,18 @@ fun PendingQueueScreen(
                     IosHairlineDivider()
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
+                    IosTintedButton(
+                        text = "예시 알림 받아보기",
+                        onClick = { showSimulatorMenu = true },
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        IosTintedButton(
-                            text = "예시 알림 받아보기",
-                            onClick = { showSimulatorMenu = true },
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Notifications
-                        )
-                        IosTintedButton(
-                            text = "계좌 내역 불러오기",
-                            onClick = onRunKbQuickInquiryBeta,
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Sync
-                        )
-                    }
+                        icon = Icons.Default.Notifications
+                    )
 
                     if (!hasNotiPermission) {
                         Spacer(modifier = Modifier.height(8.dp))
                         IosTintedButton(
                             text = "⚙️ 결제 알림 자동 인식 권한 켜기",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                }
-                            },
+                            onClick = openNotificationAccess,
                             modifier = Modifier.fillMaxWidth(),
                             tintColor = MealSaverAmber
                         )
@@ -256,7 +241,7 @@ fun PendingQueueScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "상단 '예시 알림 받아보기'나 '계좌 내역 불러오기' 버튼으로\n새 내역을 불러올 수 있습니다.",
+                            text = "은행·카드 앱 결제 알림이 오면 여기에 모입니다.\n'예시 알림 받아보기'로 먼저 체험해 볼 수 있어요.",
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                             color = IosSystemGray
@@ -320,7 +305,7 @@ fun PendingQueueScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "실제 은행·카드 알림이나 문자가 도착했을 때\n어떻게 자동으로 정리되는지 미리 체험해 볼 수 있습니다.",
+                        text = "실제 은행·카드 알림이 도착했을 때\n어떻게 자동으로 정리되는지 미리 체험해 볼 수 있습니다.",
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = IosSystemGray
@@ -1169,9 +1154,13 @@ private fun PocketDestinationNote(type: TransactionType) {
     )
 }
 
+/** 공통 생활비에 저장할 때의 종류 */
+private enum class SaveKind(val label: String) { LIVING("생활비"), FIXED("고정비"), POCKET("비상금"), SAVING("저축") }
+
 /**
- * 분류 고르기. 공통 생활비의 지출이면 먼저 `생활비 | 고정비 | 비상금`을 고름 (고정비 항목이나 공용 비상금을 쓰고 있을 때만)
+ * 분류 고르기. 공통 생활비의 지출이면 먼저 `생활비 | 고정비 | 비상금 | 저축`을 고름 (항목을 정했거나 쓰고 있는 것만)
  * - 고정비·비상금으로 저장하면 생활비 예산에서 빠지지 않고 각각의 합계에 더해짐
+ * - 저축으로 저장하면 쓴 돈이 아니라 모은 돈에 더해짐. 적금 이체는 이체/제외로 들어오기도 하므로 그때도 고를 수 있음
  */
 @Composable
 private fun CategoryFields(
@@ -1183,17 +1172,29 @@ private fun CategoryFields(
 ) {
     val fixedIds = spaceCategories.fixedCostCategoryIds()
     val pocketRootId = spaceCategories.sharedPocketCategories().rootId
+    val savingRootId = spaceCategories.savingCategories().rootId
+    val savingItems = spaceCategories.savingItems()
     val fixedCategories = spaceCategories.filter { it.id in fixedIds }
-    val livingCategories = spaceCategories.filter { it.id !in fixedIds && !it.isSharedPocketRoot() && !it.isSharedPocketMove() }
-    val kinds = if (type != TransactionType.EXPENSE) emptyList() else listOfNotNull(
-        SpendArea.LIVING,
-        SpendArea.FIXED.takeIf { fixedCategories.any { it.parentId != null } },
-        SpendArea.POCKET.takeIf { pocketRootId != null }
-    )
+    val savingCategories = spaceCategories.filter { it.isSavingRoot() } + savingItems
+    val livingCategories = spaceCategories.filter {
+        it.id !in fixedIds && !it.isSharedPocketRoot() && !it.isSharedPocketMove() &&
+            (savingRootId == null || (it.id != savingRootId && it.parentId != savingRootId))
+    }
+    val kinds = when (type) {
+        TransactionType.EXPENSE -> listOfNotNull(
+            SaveKind.LIVING,
+            SaveKind.FIXED.takeIf { fixedCategories.any { it.parentId != null } },
+            SaveKind.POCKET.takeIf { pocketRootId != null },
+            SaveKind.SAVING.takeIf { savingItems.isNotEmpty() }
+        )
+        TransactionType.TRANSFER -> listOfNotNull(SaveKind.LIVING, SaveKind.SAVING.takeIf { savingItems.isNotEmpty() })
+        TransactionType.INCOME -> emptyList()
+    }
     val kind = when {
-        SpendArea.POCKET in kinds && selectedCategoryId == pocketRootId -> SpendArea.POCKET
-        SpendArea.FIXED in kinds && selectedCategoryId in fixedIds -> SpendArea.FIXED
-        else -> SpendArea.LIVING
+        SaveKind.SAVING in kinds && selectedCategoryId == savingRootId -> SaveKind.SAVING
+        SaveKind.POCKET in kinds && selectedCategoryId == pocketRootId -> SaveKind.POCKET
+        SaveKind.FIXED in kinds && selectedCategoryId in fixedIds -> SaveKind.FIXED
+        else -> SaveKind.LIVING
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1218,42 +1219,42 @@ private fun CategoryFields(
                     onItemSelected = { next ->
                         if (next != kind) {
                             val (catId, subId) = when (next) {
-                                SpendArea.LIVING -> CategoryDefaults.pick(livingCategories, type, null, null)
-                                SpendArea.FIXED -> fixedCategories.first { it.parentId != null }.let { it.parentId to it.id }
-                                SpendArea.POCKET -> pocketRootId to null
+                                SaveKind.LIVING -> CategoryDefaults.pick(livingCategories, type, null, null)
+                                SaveKind.FIXED -> fixedCategories.first { it.parentId != null }.let { it.parentId to it.id }
+                                SaveKind.POCKET -> pocketRootId to null
+                                SaveKind.SAVING -> savingRootId to savingItems.first().id
                             }
                             if (catId != null) onCategorySelected(catId, subId)
                         }
                     },
-                    labelProvider = { it.label },
+                    // 이체/제외에서는 생활비로 세지 않으므로 이름을 다르게
+                    labelProvider = { if (type == TransactionType.TRANSFER && it == SaveKind.LIVING) "합계에서 제외" else it.label },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
         // 공용 비상금은 나눌 분류가 없음
-        if (kind != SpendArea.POCKET) {
+        if (kind != SaveKind.POCKET) {
             IosCategorySelectorField(
                 spaceCategories = when {
                     kinds.size <= 1 -> spaceCategories
-                    kind == SpendArea.FIXED -> fixedCategories
+                    kind == SaveKind.FIXED -> fixedCategories
+                    kind == SaveKind.SAVING -> savingCategories
+                    type == TransactionType.TRANSFER -> spaceCategories.filter { it !in savingCategories }
                     else -> livingCategories
                 },
                 selectedCategoryId = selectedCategoryId,
                 selectedSubCategoryId = selectedSubCategoryId,
                 onCategorySelected = onCategorySelected,
-                label = if (kind == SpendArea.FIXED) "항목" else "분류"
+                label = if (kind == SaveKind.FIXED || kind == SaveKind.SAVING) "항목" else "분류"
             )
         }
-        if (kind != SpendArea.LIVING) {
-            Text(
-                text = if (kind == SpendArea.FIXED) {
-                    "고정비 합계에만 더해지고, 생활비 예산에서는 빠지지 않아요."
-                } else {
-                    "공용 비상금 잔액에서 빠지고, 생활비 예산에는 영향이 없어요."
-                },
-                fontSize = 12.sp,
-                color = IosSystemGray
-            )
+        val note = when (kind) {
+            SaveKind.LIVING -> null
+            SaveKind.FIXED -> "고정비 합계에만 더해지고, 생활비 예산에서는 빠지지 않아요."
+            SaveKind.POCKET -> "공용 비상금 잔액에서 빠지고, 생활비 예산에는 영향이 없어요."
+            SaveKind.SAVING -> "쓴 돈에 넣지 않고 모은 돈에 더해요. 생활비 예산에는 영향이 없어요."
         }
+        if (note != null) Text(text = note, fontSize = 12.sp, color = IosSystemGray)
     }
 }

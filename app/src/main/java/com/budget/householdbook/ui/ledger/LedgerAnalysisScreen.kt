@@ -73,6 +73,7 @@ import com.budget.householdbook.domain.model.SpaceType
 import com.budget.householdbook.domain.model.SpendArea
 import com.budget.householdbook.domain.model.SubCategoryAmount
 import com.budget.householdbook.domain.model.TransactionType
+import com.budget.householdbook.domain.model.analysisName
 import com.budget.householdbook.ui.MonthStepperRow
 import com.budget.householdbook.ui.settings.CSV_EXPORT_MIN_OFFSET
 import com.budget.householdbook.ui.theme.ExpenseCoral
@@ -101,6 +102,7 @@ private const val TRANSACTIONS_PAGE = 20
  * 장부 > 분석
  * - 여러 달: 달마다 금액 막대 + 분류 목록. 막대를 누르면 그 달 보기로 넘어감
  * - 한 달('이번 달' 또는 막대로 고른 달): 도넛 + 분류 목록
+ * - 공통 생활비에서는 저축에 넣은 돈도 항목별로 볼 수 있음
  * - 공통 생활비의 지출은 생활비·고정비·비상금 영역을 골라서 볼 수 있음 (여러 개 가능)
  * - 검색어가 있으면 가게 이름·메모에 그 글자가 든 내역과 합계
  */
@@ -114,7 +116,12 @@ fun LedgerAnalysisScreen(
     onTransactionClick: (TransactionEntity) -> Unit,
     today: LocalDate = LocalDate.now()
 ) {
-    var type by rememberSaveable { mutableStateOf(TransactionType.EXPENSE) }
+    var selectedType by rememberSaveable { mutableStateOf(TransactionType.EXPENSE) }
+    // 저축은 공통 생활비에만 있음
+    val types = listOfNotNull(
+        TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER.takeIf { space.type == SpaceType.SHARED }
+    )
+    val type = selectedType.takeIf { it in types } ?: TransactionType.EXPENSE
     var keyword by rememberSaveable { mutableStateOf("") }
     var preset by rememberSaveable { mutableStateOf(AnalysisPreset.THREE_MONTHS) }
     var customFrom by rememberSaveable { mutableIntStateOf(-2) }
@@ -158,10 +165,10 @@ fun LedgerAnalysisScreen(
             ) {
                 KeywordField(value = keyword, onValueChange = { keyword = it.take(30) })
                 IosSegmentedControl(
-                    items = listOf(TransactionType.EXPENSE, TransactionType.INCOME),
+                    items = types,
                     selectedItem = type,
-                    onItemSelected = { type = it },
-                    labelProvider = { it.displayName }
+                    onItemSelected = { selectedType = it },
+                    labelProvider = { it.analysisName }
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -340,7 +347,7 @@ private fun LedgerAnalysis.isPocketOnly(): Boolean = areas.isNotEmpty() && query
 /** 무엇의 합계인지: 지출 / 고정비 / 생활비 + 비상금 */
 private fun AnalysisQuery.subjectName(spaceType: SpaceType): String =
     if (spaceType != SpaceType.SHARED || type != TransactionType.EXPENSE || areas.size == SpendArea.entries.size) {
-        type.displayName
+        typeName
     } else {
         areas.sorted().joinToString(" + ") { it.label }
     }
@@ -390,7 +397,7 @@ private fun TrendResult(
                 months = analysis.months,
                 amounts = selected?.monthlyAmounts ?: analysis.months.map { it.amount },
                 onMonthClick = onOpenMonth,
-                barColor = areaColor(analysis.areas.firstOrNull()?.area ?: SpendArea.LIVING),
+                barColor = if (analysis.query.type == TransactionType.TRANSFER) savingColor() else areaColor(analysis.areas.firstOrNull()?.area ?: SpendArea.LIVING),
                 layers = areas.sortedBy { it.area }.map { BarLayer(it.area.label, areaColor(it.area), it.monthlyAmounts) }
             )
             Text(
@@ -510,7 +517,7 @@ private fun SingleMonthResult(
 ) {
     val month = analysis.months.single()
     val typeName = analysis.query.subjectName(spaceType)
-    val colors = categoryColors(analysis.categories)
+    val colors = categoryColors(analysis.categories, savingColor().takeIf { analysis.query.type == TransactionType.TRANSFER })
     val title = if (month.monthOffset == 0) "이번 달 $typeName" else "${month.startDate.monthValue}월 $typeName"
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -671,7 +678,7 @@ private fun SearchResult(
     today: LocalDate,
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
-    val typeName = analysis.query.type.displayName
+    val typeName = analysis.query.typeName
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         IosInsetGroupedCard(contentPadding = PaddingValues(16.dp)) {
             Text(
@@ -732,10 +739,10 @@ private fun EmptyResult(message: String) {
     }
 }
 
-/** 지출은 늘면 빨강·줄면 초록, 수입은 반대 */
+/** 지출은 늘면 빨강·줄면 초록, 수입과 저축은 반대 */
 @Composable
 private fun changeColor(change: Long, type: TransactionType): Color {
-    val isGood = if (type == TransactionType.INCOME) change > 0L else change < 0L
+    val isGood = if (type != TransactionType.EXPENSE) change > 0L else change < 0L
     return when {
         !isGood -> ExpenseCoral
         LocalIsDarkTheme.current -> IosSystemGreenDark

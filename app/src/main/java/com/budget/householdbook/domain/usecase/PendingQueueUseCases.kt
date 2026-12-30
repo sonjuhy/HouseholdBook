@@ -17,6 +17,7 @@ import com.budget.householdbook.domain.model.SplitApprovalItem
 import com.budget.householdbook.domain.model.SyncStatus
 import com.budget.householdbook.domain.model.TransactionType
 import com.budget.householdbook.domain.model.UserTier
+import com.budget.householdbook.domain.model.isSavingRoot
 import com.budget.householdbook.domain.model.isSharedPocketRoot
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
@@ -68,14 +69,18 @@ class ApprovePendingItemUseCase(
         }
         val settings = settingsRepository.userSettingsFlow.first()
         val space = spaceRepository.getSpaceById(targetSpaceId)
-        val isSharedPocket = categoryRepository.getById(categoryId)?.isSharedPocketRoot() == true
+        val category = categoryRepository.getById(categoryId)
+        val isSharedPocket = category?.isSharedPocketRoot() == true
+        // 적금 이체처럼 저축으로 저장한 것은 매달 같으므로 이체여도 배움
+        val isSaving = category?.isSavingRoot() == true && transactionType != TransactionType.INCOME
+        val typeToSave = categoryRepository.typeToSave(transactionType, categoryId)
 
         transactionRunner.runInTransaction {
             transactionRepository.insertTransaction(
                 TransactionEntity(
                     remoteId = UUID.randomUUID().toString(),
                     spaceId = targetSpaceId,
-                    type = transactionType,
+                    type = typeToSave,
                     amount = amount,
                     categoryId = categoryId,
                     subCategoryId = subCategoryId,
@@ -104,7 +109,7 @@ class ApprovePendingItemUseCase(
 
             // 가맹점명 -> 세부 카테고리 학습 저장 (비상금으로 쓴 것은 그때뿐이라 배우지 않음)
             val cleanMerchant = merchantOrTitle.trim()
-            if (cleanMerchant.length >= 2 && transactionType != TransactionType.TRANSFER && !isSharedPocket) {
+            if (cleanMerchant.length >= 2 && (transactionType != TransactionType.TRANSFER || isSaving) && !isSharedPocket) {
                 ruleRepository.upsertMerchantRule(
                     MerchantCategoryRuleEntity(
                         merchantKeyword = cleanMerchant,
@@ -161,7 +166,8 @@ class ApproveSplitPendingItemUseCase(
     private val transactionRepository: TransactionRepository,
     private val spaceRepository: LedgerSpaceRepository,
     private val settingsRepository: SettingsRepository,
-    private val sharedSyncRepository: SharedSyncRepository
+    private val sharedSyncRepository: SharedSyncRepository,
+    private val categoryRepository: CategoryRepository
 ) {
     suspend operator fun invoke(
         pendingId: Long,
@@ -184,7 +190,7 @@ class ApproveSplitPendingItemUseCase(
                 TransactionEntity(
                     remoteId = UUID.randomUUID().toString(),
                     spaceId = split.spaceId,
-                    type = pending.parsedType,
+                    type = categoryRepository.typeToSave(pending.parsedType, split.categoryId),
                     amount = split.amount,
                     categoryId = split.categoryId,
                     subCategoryId = split.subCategoryId,

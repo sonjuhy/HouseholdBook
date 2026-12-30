@@ -1,7 +1,6 @@
 package com.budget.householdbook
 
 import com.budget.householdbook.core.common.BillingCycleCalculator
-import com.budget.householdbook.data.ingestion.kbquick.KbQuickInquiryScraper
 import com.budget.householdbook.data.ingestion.parser.FinancialParserEngine
 import com.budget.householdbook.domain.model.IngestionSource
 import com.budget.householdbook.domain.model.TransactionType
@@ -80,39 +79,5 @@ class HouseholdBookCoreTest {
             body = "지금 최대 10,000원 받으세요"
         )
         assertNull(adDraft)
-    }
-
-    @Test
-    fun `KB 무로그인 빠른조회 HTML 테이블 파싱 검증`() {
-        val sampleHtml = """
-            <html>
-            <body>
-                <table>
-                    <tbody>
-                        <tr>
-                            <td>2026.10.18 12:30</td>
-                            <td>42,500</td>
-                            <td>0</td>
-                            <td>하나로마트</td>
-                        </tr>
-                        <tr>
-                            <td>2026.10.18 09:00</td>
-                            <td>0</td>
-                            <td>500,000</td>
-                            <td>생활비입금</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </body>
-            </html>
-        """.trimIndent()
-
-        val scraper = KbQuickInquiryScraper()
-        val parsed = scraper.parseKbQuickInquiryHtml(sampleHtml, "홍길동")
-        assertEquals(2, parsed.size)
-        assertEquals(42_500L, parsed[0].amount)
-        assertEquals(TransactionType.EXPENSE, parsed[0].transactionType)
-        assertEquals(500_000L, parsed[1].amount)
-        assertEquals(TransactionType.INCOME, parsed[1].transactionType)
     }
 }

@@ -4,10 +4,6 @@ import androidx.room.Room
 import com.budget.householdbook.core.database.AppDatabase
 import com.budget.householdbook.core.database.Migrations
 import com.budget.householdbook.core.datastore.UserPreferencesRepository
-import com.budget.householdbook.core.security.SecureCredentialManager
-import com.budget.householdbook.data.ingestion.kbquick.KbQuickInquiryRepositoryImpl
-import com.budget.householdbook.data.ingestion.kbquick.KbQuickInquiryScraper
-import com.budget.householdbook.data.ingestion.kbquick.QuickInquiryProvider
 import com.budget.householdbook.data.repository.RoomAutomationRuleRepository
 import com.budget.householdbook.data.repository.RoomCategoryRepository
 import com.budget.householdbook.data.repository.RoomLedgerSpaceRepository
@@ -19,10 +15,11 @@ import com.budget.householdbook.data.repository.RoomTransactionRunner
 import com.budget.householdbook.data.sync.FirebaseSharedSyncRepository
 import com.budget.householdbook.data.sync.RemoteSyncManager
 import com.budget.householdbook.data.work.BackgroundWorkScheduler
+import com.budget.householdbook.domain.repository.AppRestarter
 import com.budget.householdbook.domain.repository.AutomationRuleRepository
+import com.budget.householdbook.domain.repository.BackupRepository
 import com.budget.householdbook.domain.repository.BackgroundTaskScheduler
 import com.budget.householdbook.domain.repository.CategoryRepository
-import com.budget.householdbook.domain.repository.KbQuickInquiryRepository
 import com.budget.householdbook.domain.repository.LedgerSpaceRepository
 import com.budget.householdbook.domain.repository.MealRepository
 import com.budget.householdbook.domain.repository.MealWidgetRefresher
@@ -31,6 +28,8 @@ import com.budget.householdbook.domain.repository.PocketRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.SharedSyncRepository
 import com.budget.householdbook.domain.repository.LocalDataResetter
+import com.budget.householdbook.data.backup.AndroidAppRestarter
+import com.budget.householdbook.data.backup.AndroidBackupRepository
 import com.budget.householdbook.data.local.AndroidLocalDataResetter
 import com.budget.householdbook.data.local.AndroidExportFileWriter
 import com.budget.householdbook.data.local.AndroidExportFolderWriter
@@ -41,6 +40,11 @@ import com.budget.householdbook.domain.repository.CsvScheduleRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
 import com.budget.householdbook.domain.repository.TransactionRunner
 import com.budget.householdbook.domain.usecase.AccountUseCases
+import com.budget.householdbook.domain.usecase.BackupUseCases
+import com.budget.householdbook.domain.usecase.ConsumeRestoredBackupUseCase
+import com.budget.householdbook.domain.usecase.CreateBackupUseCase
+import com.budget.householdbook.domain.usecase.InspectBackupUseCase
+import com.budget.householdbook.domain.usecase.RestoreBackupUseCase
 import com.budget.householdbook.domain.usecase.AddCategoryUseCase
 import com.budget.householdbook.domain.usecase.AddManualTransactionUseCase
 import com.budget.householdbook.domain.usecase.ApplyMatchedCancelUseCase
@@ -51,11 +55,12 @@ import com.budget.householdbook.domain.usecase.CalculateBudgetSummaryUseCase
 import com.budget.householdbook.domain.usecase.CancelTransactionUseCase
 import com.budget.householdbook.domain.usecase.RestoreCanceledTransactionUseCase
 import com.budget.householdbook.domain.usecase.CategoryUseCases
+import com.budget.householdbook.domain.usecase.SaveSavingEntryUseCase
 import com.budget.householdbook.domain.usecase.SharedCategorySync
 import com.budget.householdbook.domain.usecase.CalculateFixedCostUseCase
 import com.budget.householdbook.domain.usecase.DeleteCategoryUseCase
-import com.budget.householdbook.domain.usecase.DeleteFixedCostItemUseCase
-import com.budget.householdbook.domain.usecase.SaveFixedCostItemUseCase
+import com.budget.householdbook.domain.usecase.DeleteSharedItemUseCase
+import com.budget.householdbook.domain.usecase.SaveSharedItemUseCase
 import com.budget.householdbook.domain.usecase.DeleteIgnoredKeywordUseCase
 import com.budget.householdbook.domain.usecase.UpdateEnabledInstitutionsUseCase
 import com.budget.householdbook.domain.usecase.DeleteMealLogUseCase
@@ -84,7 +89,6 @@ import com.budget.householdbook.domain.usecase.AcceptPendingInvitationUseCase
 import com.budget.householdbook.domain.usecase.QuickSavePendingUseCase
 import com.budget.householdbook.domain.usecase.CheckBudgetAlertUseCase
 import com.budget.householdbook.domain.usecase.CheckCollectionStatusUseCase
-import com.budget.householdbook.domain.usecase.RecordBankInquiryResultUseCase
 import com.budget.householdbook.domain.repository.AppNotifier
 import com.budget.householdbook.domain.repository.AlertStateRepository
 import com.budget.householdbook.core.datastore.AlertStateDataStore
@@ -94,7 +98,6 @@ import com.budget.householdbook.core.notification.PendingAlertCleaner
 import com.budget.householdbook.domain.usecase.UpdateDisplayNameUseCase
 import com.budget.householdbook.domain.usecase.LoadSharedMembersUseCase
 import com.budget.householdbook.domain.usecase.RemoveSharedMemberUseCase
-import com.budget.householdbook.domain.usecase.IsKbAutoInquiryReadyUseCase
 import com.budget.householdbook.domain.usecase.LinkCancelToTransactionUseCase
 import com.budget.householdbook.domain.usecase.MealUseCases
 import com.budget.householdbook.domain.usecase.ObserveHouseholdOverviewUseCase
@@ -107,8 +110,6 @@ import com.budget.householdbook.domain.usecase.CalculateLedgerAnalysisUseCase
 import com.budget.householdbook.domain.usecase.ObserveLedgerAnalysisUseCase
 import com.budget.householdbook.domain.usecase.RecordHomeCookedMealUseCase
 import com.budget.householdbook.domain.usecase.RecordCustomMealSavingUseCase
-import com.budget.householdbook.domain.usecase.RunKbQuickInquiryUseCase
-import com.budget.householdbook.domain.usecase.SaveKbCredentialsUseCase
 import com.budget.householdbook.domain.usecase.SeedInitialDataUseCase
 import com.budget.householdbook.domain.usecase.InsertSampleDataUseCase
 import com.budget.householdbook.domain.usecase.SelectSpaceUseCase
@@ -126,7 +127,6 @@ import com.budget.householdbook.domain.usecase.ObserveCsvScheduleUseCase
 import com.budget.householdbook.domain.usecase.RunCsvScheduleUseCase
 import com.budget.householdbook.domain.usecase.SaveCsvScheduleUseCase
 import com.budget.householdbook.domain.usecase.UpdateCategoryUseCase
-import com.budget.householdbook.domain.usecase.UpdateKbAutoInquiryUseCase
 import com.budget.householdbook.domain.usecase.UpdateMealPriceConfigUseCase
 import com.budget.householdbook.domain.usecase.UpdateSharedMembersUseCase
 import com.budget.householdbook.domain.usecase.UpdateSpaceBudgetUseCase
@@ -148,7 +148,7 @@ val databaseModule = module {
         Room.databaseBuilder(
             androidContext(),
             AppDatabase::class.java,
-            "household_book_v001.db"
+            AppDatabase.FILE_NAME
         )
             // 스키마가 바뀌면 Migrations에 단계별 마이그레이션을 추가 (사용자 데이터를 지우는 방식은 쓰지 않음)
             .addMigrations(*Migrations.ALL)
@@ -167,8 +167,6 @@ val databaseModule = module {
 /** 데이터 소스(DataStore, Keystore, Firebase, WorkManager, 스크래퍼) + 도메인 저장소 인터페이스 구현체 */
 val repositoryModule = module {
     single { UserPreferencesRepository(androidContext()) } bind SettingsRepository::class
-    single { SecureCredentialManager(androidContext()) }
-    single { KbQuickInquiryScraper() }
     single { BackgroundWorkScheduler(androidContext()) } bind BackgroundTaskScheduler::class
     single { RemoteSyncManager(androidContext(), get(), get(), get(), get()) }
     factoryOf(::SharedCategorySync)
@@ -185,14 +183,9 @@ val repositoryModule = module {
     single<LocalDataResetter> { AndroidLocalDataResetter(androidContext()) }
     single<ExportFileWriter> { AndroidExportFileWriter(androidContext()) }
     single<ExportFolderWriter> { AndroidExportFolderWriter(androidContext()) }
+    single<BackupRepository> { AndroidBackupRepository(androidContext(), get()) }
+    single<AppRestarter> { AndroidAppRestarter(androidContext()) }
     single<CsvScheduleRepository> { CsvScheduleDataStore(androidContext()) }
-    // 은행별 빠른조회 연동 목록 (은행을 추가하면 여기에 등록)
-    single<KbQuickInquiryRepository> {
-        KbQuickInquiryRepositoryImpl(
-            credentialManager = get(),
-            providers = listOf<QuickInquiryProvider>(get<KbQuickInquiryScraper>())
-        )
-    }
     single<MealWidgetRefresher> { AndroidMealWidgetRefresher(androidContext()) }
     // 휴대폰 알림 (새 결제 · 예산 · 자동 기록 상태)
     single { AndroidAppNotifier(androidContext()) } bind AppNotifier::class
@@ -215,10 +208,6 @@ val useCaseModule = module {
     // 자동 수집
     factoryOf(::EnqueueParsedDraftUseCase)
     factoryOf(::IngestRawNotificationUseCase)
-    factoryOf(::RunKbQuickInquiryUseCase)
-    factoryOf(::SaveKbCredentialsUseCase)
-    factoryOf(::UpdateKbAutoInquiryUseCase)
-    factoryOf(::IsKbAutoInquiryReadyUseCase)
 
     // 대기 큐
     factoryOf(::ApprovePendingItemUseCase)
@@ -241,11 +230,15 @@ val useCaseModule = module {
     factoryOf(::SaveCsvScheduleUseCase)
     factoryOf(::ChooseCsvFolderUseCase)
     factoryOf(::RunCsvScheduleUseCase)
+    factoryOf(::CreateBackupUseCase)
+    factoryOf(::InspectBackupUseCase)
+    factoryOf(::RestoreBackupUseCase)
+    factoryOf(::ConsumeRestoredBackupUseCase)
     factoryOf(::AddCategoryUseCase)
     factoryOf(::UpdateCategoryUseCase)
     factoryOf(::DeleteCategoryUseCase)
-    factoryOf(::SaveFixedCostItemUseCase)
-    factoryOf(::DeleteFixedCostItemUseCase)
+    factoryOf(::SaveSharedItemUseCase)
+    factoryOf(::DeleteSharedItemUseCase)
     factoryOf(::CalculateFixedCostUseCase)
     factoryOf(::UpdateSpaceBudgetUseCase)
     factoryOf(::CalculateBudgetSummaryUseCase)
@@ -258,10 +251,11 @@ val useCaseModule = module {
     factoryOf(::UpdateMealPriceConfigUseCase)
     factoryOf(::GetMealWidgetSummaryUseCase)
 
-    // 비상금 · 분석
+    // 비상금 · 저축 · 분석
     factoryOf(::SavePocketEntryUseCase)
     factoryOf(::DeletePocketEntryUseCase)
     factoryOf(::SaveSharedPocketEntryUseCase)
+    factoryOf(::SaveSavingEntryUseCase)
     factoryOf(::CalculateLedgerAnalysisUseCase)
     factoryOf(::ObserveLedgerAnalysisUseCase)
 
@@ -281,7 +275,6 @@ val useCaseModule = module {
     factoryOf(::QuickSavePendingUseCase)
     factoryOf(::CheckBudgetAlertUseCase)
     factoryOf(::CheckCollectionStatusUseCase)
-    factoryOf(::RecordBankInquiryResultUseCase)
     factoryOf(::UpdateDisplayNameUseCase)
     factoryOf(::SignOutGoogleUseCase)
     factoryOf(::SelectSpaceUseCase)
@@ -299,6 +292,7 @@ val useCaseModule = module {
     factoryOf(::PendingQueueUseCases)
     factoryOf(::TransactionUseCases)
     factoryOf(::CsvScheduleUseCases)
+    factoryOf(::BackupUseCases)
     factoryOf(::CategoryUseCases)
     factoryOf(::MealUseCases)
     factoryOf(::PocketUseCases)

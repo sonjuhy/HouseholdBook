@@ -6,7 +6,6 @@ import com.budget.householdbook.data.ingestion.parser.FinancialParserEngine
 import com.budget.householdbook.data.ingestion.parser.ParsedNotificationDraft
 import com.budget.householdbook.data.local.entity.PendingTransactionEntity
 import com.budget.householdbook.domain.model.IngestionSource
-import com.budget.householdbook.domain.model.QuickInquiryCredentials
 import com.budget.householdbook.domain.model.QueueKind
 import com.budget.householdbook.domain.model.QueueStatus
 import com.budget.householdbook.domain.model.TransactionType
@@ -15,7 +14,6 @@ import com.budget.householdbook.domain.repository.AutomationRuleRepository
 import com.budget.householdbook.domain.repository.BackgroundTaskScheduler
 import com.budget.householdbook.domain.repository.CsvScheduleRepository
 import com.budget.householdbook.domain.repository.CategoryRepository
-import com.budget.householdbook.domain.repository.KbQuickInquiryRepository
 import com.budget.householdbook.domain.repository.PendingQueueRepository
 import com.budget.householdbook.domain.repository.SettingsRepository
 import com.budget.householdbook.domain.repository.TransactionRepository
@@ -29,7 +27,7 @@ internal const val CANCEL_MATCH_LOOKBACK_MILLIS = 30L * 24 * 3600 * 1000L
 internal const val TRANSFER_PAIR_WINDOW_MILLIS = 180_000L
 
 /**
- * 알림/SMS/빠른조회로부터 파싱된 항목을 대기 큐(PendingQueue)에 적재합니다.
+ * 알림/SMS로부터 파싱된 항목을 대기 큐(PendingQueue)에 적재합니다.
  * - 절대 확정 거래로 바로 넣지 않고 무조건 대기 큐에 넣습니다.
  * - 무시 키워드 검사 -> 가맹점 자동 카테고리 추천 -> 취소 내역 매칭 -> 3분 이내 이체 쌍 감지를 수행합니다.
  * @return 새로 적재된 대기 항목 ID (무시되었거나 중복이면 null)
@@ -197,95 +195,15 @@ class IngestRawNotificationUseCase(
 }
 
 /**
- * [Beta] KB국민은행 무로그인 빠른조회 실행 -> 신규 내역 대기 큐에 적재
- * @return 새로 추가된 건수
- */
-class RunKbQuickInquiryUseCase(
-    private val settingsRepository: SettingsRepository,
-    private val kbRepository: KbQuickInquiryRepository,
-    private val enqueueParsedDraft: EnqueueParsedDraftUseCase
-) {
-    suspend operator fun invoke(): Result<Int> {
-        val settings = settingsRepository.userSettingsFlow.first()
-        return kbRepository.fetchRecentTransactions(settings.userRealName).map { drafts ->
-            drafts.count { draft -> enqueueParsedDraft(draft) != null }
-        }
-    }
-}
-
-/**
- * [Beta] KB 빠른조회 계좌 정보(암호화 저장)와 내 실명(이체 감지용) 저장
- */
-class SaveKbCredentialsUseCase(
-    private val kbRepository: KbQuickInquiryRepository,
-    private val settingsRepository: SettingsRepository
-) {
-    suspend operator fun invoke(
-        institutionId: String,
-        accountNo: String,
-        birthOrBiz: String,
-        pw4: String,
-        userRealName: String
-    ) {
-        kbRepository.saveCredentials(
-            QuickInquiryCredentials(
-                institutionId = institutionId,
-                accountNumber = accountNo,
-                birthOrBizNumber = birthOrBiz,
-                quickPassword4Digit = pw4
-            )
-        )
-        settingsRepository.setUserRealName(userRealName)
-    }
-}
-
-/**
- * [Beta] KB 빠른조회 백그라운드 자동 갱신 켜기/끄기 (계좌 정보가 없으면 켤 수 없음)
- */
-class UpdateKbAutoInquiryUseCase(
-    private val settingsRepository: SettingsRepository,
-    private val kbRepository: KbQuickInquiryRepository,
-    private val scheduler: BackgroundTaskScheduler
-) {
-    suspend operator fun invoke(enabled: Boolean, intervalHours: Int): Result<Unit> = runCatching {
-        if (enabled) {
-            check(kbRepository.credentialsFlow.value.isConfigured) { "먼저 KB 빠른조회 계좌를 등록해주세요." }
-        }
-        settingsRepository.setKbAutoInquiry(enabled, intervalHours)
-        scheduler.applyKbAutoInquiry(enabled, intervalHours)
-    }
-}
-
-/**
- * [QuickInquiryWorker] 자동 조회 실행 조건: 사용자가 켰고 계좌 정보가 등록되어 있을 때
- */
-class IsKbAutoInquiryReadyUseCase(
-    private val settingsRepository: SettingsRepository,
-    private val kbRepository: KbQuickInquiryRepository
-) {
-    suspend operator fun invoke(): Boolean {
-        val settings = settingsRepository.userSettingsFlow.first()
-        return settings.kbAutoInquiryEnabled && kbRepository.credentialsFlow.value.isConfigured
-    }
-}
-
-/**
- * 앱 시작 시 백그라운드 작업(주기 동기화, KB 자동 조회, CSV 예약 저장) 예약 상태를 설정값과 맞춥니다.
+ * 앱 시작 시 백그라운드 작업(주기 동기화, 수집 상태 확인, CSV 예약 저장) 예약 상태를 설정값과 맞춥니다.
  */
 class EnsureBackgroundWorkUseCase(
-    private val settingsRepository: SettingsRepository,
-    private val kbRepository: KbQuickInquiryRepository,
     private val csvScheduleRepository: CsvScheduleRepository,
     private val scheduler: BackgroundTaskScheduler
 ) {
     suspend operator fun invoke() {
-        val settings = settingsRepository.userSettingsFlow.first()
         scheduler.ensurePeriodicSync()
         scheduler.ensurePeriodicStatusCheck()
-        scheduler.applyKbAutoInquiry(
-            enabled = settings.kbAutoInquiryEnabled && kbRepository.credentialsFlow.value.isConfigured,
-            intervalHours = settings.kbAutoInquiryIntervalHours
-        )
         csvScheduleRepository.scheduleFlow.first().nextRunAt(ZonedDateTime.now())
             ?.let { scheduler.ensureCsvSchedule(it.toInstant().toEpochMilli()) }
     }

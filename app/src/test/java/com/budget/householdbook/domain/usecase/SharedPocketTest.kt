@@ -254,7 +254,7 @@ class SharedPocketTest {
             FakeCategoryRepository(all), FakePendingQueueRepository(), FakeAutomationRuleRepository(),
             // 1년 전 기록도 잔액에 들어감
             FakeTransactionRepository(listOf(move(1, 500_000, SharedPocketMove.FROM_OUTSIDE, LocalDate.now().minusYears(1)))),
-            FakeMealRepository(), FakePocketRepository(), FakeKbQuickInquiryRepository(), FakeSharedSyncRepository(),
+            FakeMealRepository(), FakePocketRepository(), FakeSharedSyncRepository(),
             CalculateBudgetSummaryUseCase(), CalculateFixedCostUseCase()
         )
 
